@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Barrak Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="../assets/css/theme.css">
+  <link rel="stylesheet" href="../assets/css/admin.css">
+</head>
+<body>
+  <a class="visually-hidden-focusable skip-link" href="#main-content">Skip to content</a>
+
+  <div class="admin-layout">
+    <aside class="offcanvas-lg offcanvas-start sidebar" id="navigation" tabindex="-1" aria-labelledby="brand-name">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
+          <span>
+            <span class="brand-name" id="brand-name">Barrak</span>
+            <span class="brand-caption text-small">Pastry &amp; Coffee Shop</span>
+          </span>
+        </div>
+        <button class="btn-close d-lg-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#navigation" aria-label="Close navigation"></button>
+      </div>
+      <nav class="nav nav-pills flex-column sidebar-nav" aria-label="Admin navigation">
+        <button class="nav-link active" type="button" data-view="catalog" aria-current="page">
+          <i class="bi bi-grid" aria-hidden="true"></i> Catalog
+        </button>
+        <button class="nav-link" type="button" data-view="orders">
+          <i class="bi bi-receipt" aria-hidden="true"></i> Orders
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <i class="bi bi-cup-hot" aria-hidden="true"></i>
+        <span class="text-small">Shop administration</span>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="workspace-header">
+        <div class="header-inner">
+          <div class="d-flex align-items-center gap-3">
+            <button class="btn btn-icon d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#navigation" aria-controls="navigation" aria-label="Open navigation">
+              <i class="bi bi-list" aria-hidden="true"></i>
+            </button>
+            <p class="breadcrumb-line text-small"><span>Admin</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="page-crumb">Catalog</strong></p>
+          </div>
+          <div class="d-flex align-items-center gap-2">
+            <span class="source-label text-small" id="source-label"><i class="bi bi-database" aria-hidden="true"></i><span id="source-name">Loading data</span></span>
+            <button class="btn btn-icon" id="refresh" type="button" aria-label="Refresh data" title="Refresh data">
+              <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content" id="main-content">
+        <div class="page-heading">
+          <div>
+            <h1 class="page-title" id="page-title">Menu catalog</h1>
+            <p class="copy text-muted-brand mb-0" id="page-description">Browse the menu, manage item photos, and build an order.</p>
+          </div>
+          <button class="btn btn-brand" id="new-order" type="button" disabled>
+            <i class="bi bi-plus-lg" aria-hidden="true"></i><span>New order</span>
+          </button>
+        </div>
+
+        <div class="alert alert-danger" id="load-error" role="alert" hidden></div>
+        <div class="visually-hidden" id="announcement" role="status" aria-atomic="true"></div>
+
+        <section id="catalog-view" aria-label="Catalog" aria-busy="true">
+          <div class="row g-3 catalog-stats" aria-label="Catalog summary">
+            <div class="col-4">
+              <div class="card stat-card">
+                <span class="stat-icon tone-red"><i class="bi bi-grid" aria-hidden="true"></i></span>
+                <div><p class="text-small stat-label">Menu items</p><p class="stat-number" id="item-count">—</p></div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="card stat-card">
+                <span class="stat-icon tone-sage"><i class="bi bi-collection" aria-hidden="true"></i></span>
+                <div><p class="text-small stat-label">Categories</p><p class="stat-number" id="category-count">—</p></div>
+              </div>
+            </div>
+            <div class="col-4">
+              <div class="card stat-card">
+                <span class="stat-icon tone-cream"><i class="bi bi-image" aria-hidden="true"></i></span>
+                <div><p class="text-small stat-label">With photos</p><p class="stat-number" id="photo-count">—</p></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="catalog-layout">
+            <section class="catalog-items" aria-labelledby="items-heading">
+              <div class="section-heading">
+                <div>
+                  <h2 class="section-title" id="items-heading">Items</h2>
+                  <p class="text-small text-muted-brand mb-0" id="results-count" role="status">Loading menu…</p>
+                </div>
+                <div class="d-flex flex-wrap justify-content-end gap-2">
+                  <button class="btn btn-soft mobile-order" id="view-order" type="button" hidden>
+                    <i class="bi bi-bag" aria-hidden="true"></i> Order <span id="mobile-quantity"></span>
+                  </button>
+                  <button class="btn btn-soft" id="add-item" type="button" disabled>
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
+                  </button>
+                </div>
+              </div>
+              <div class="catalog-filters">
+                <div class="search-field">
+                  <i class="bi bi-search" aria-hidden="true"></i>
+                  <label class="visually-hidden" for="search">Search items by name or ID</label>
+                  <input class="form-control" id="search" type="search" placeholder="Search by name or ID" autocomplete="off" disabled>
+                </div>
+                <label class="visually-hidden" for="category">Category</label>
+                <select class="form-select" id="category" disabled><option value="">All categories</option></select>
+                <label class="visually-hidden" for="sort">Sort items</label>
+                <select class="form-select" id="sort" disabled>
+                  <option value="menu">Menu order</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </div>
+              <p class="alert alert-success text-small py-2" id="item-added" role="status" hidden></p>
+              <div class="item-grid" id="item-grid"></div>
+              <div class="card empty-state" id="catalog-empty" hidden>
+                <i class="bi bi-search empty-icon" aria-hidden="true"></i>
+                <h3 class="subtitle">No matching items</h3>
+                <p class="copy text-muted-brand mb-3">Try another search or clear the filters.</p>
+                <button class="btn btn-soft" id="clear-filters" type="button">Clear filters</button>
+              </div>
+              <nav class="catalog-pagination" id="catalog-pagination" aria-label="Catalog pages" hidden>
+                <button class="btn btn-soft" id="prev-page" type="button">Previous</button>
+                <span class="text-small text-muted-brand" id="page-number"></span>
+                <button class="btn btn-soft" id="next-page" type="button">Next</button>
+              </nav>
+            </section>
+
+            <aside class="card order-panel" id="order-panel" aria-labelledby="order-heading">
+              <div class="card-header order-header">
+                <span class="order-header-icon tone-red"><i class="bi bi-bag" aria-hidden="true"></i></span>
+                <h2 class="section-title mb-0" id="order-heading" tabindex="-1">Current order</h2>
+              </div>
+              <div class="card-body order-body">
+                <div class="empty-state" id="order-empty">
+                  <span class="order-empty-icon"><i class="bi bi-basket2" aria-hidden="true"></i></span>
+                  <h3 class="subtitle">No items yet</h3>
+                  <p class="text-small text-muted-brand mb-0">Add an item from the catalog to start your order.</p>
+                </div>
+                <ul class="list-group list-group-flush order-lines" id="order-lines" aria-label="Items in this order" hidden></ul>
+              </div>
+              <div class="card-footer order-footer">
+                <div class="order-summary"><span class="text-small">Total quantity</span><strong id="order-quantity">0</strong></div>
+                <button class="btn btn-brand w-100" id="save-order" type="button" disabled><i class="bi bi-check2" aria-hidden="true"></i><span>Save order</span></button>
+                <p class="text-small order-message" id="order-message" role="status" hidden></p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="card orders-view" id="orders-view" aria-labelledby="orders-heading" hidden>
+          <div class="card-header orders-heading">
+            <h2 class="section-title" id="orders-heading" tabindex="-1">Recent orders</h2>
+            <p class="text-small text-muted-brand mb-0" id="orders-count">Loading orders…</p>
+          </div>
+          <div class="empty-state" id="orders-empty" hidden>
+            <i class="bi bi-receipt empty-icon" aria-hidden="true"></i>
+            <h3 class="subtitle">No saved orders yet</h3>
+            <p class="copy text-muted-brand mb-0">Orders appear here after you save them from the catalog.</p>
+          </div>
+          <div class="table-responsive" id="orders-table" hidden>
+            <table class="table align-middle mb-0">
+              <thead><tr><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Saved at</th><th scope="col">Quantity</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+              <tbody id="orders-rows"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <template id="item-template">
+    <article class="card item-card">
+      <button class="item-photo" type="button">
+        <span class="photo-placeholder">
+          <span class="placeholder-icon"><i class="bi bi-image" aria-hidden="true"></i></span>
+          <span class="text-small placeholder-label">Photo pending</span>
+        </span>
+        <img class="product-photo" alt="" loading="lazy" referrerpolicy="no-referrer" hidden>
+        <span class="photo-edit" aria-hidden="true"><i class="bi bi-pencil"></i></span>
+      </button>
+      <div class="card-body item-body">
+        <div class="item-info">
+          <span class="item-category text-small"></span>
+          <h3 class="subtitle item-name"></h3>
+          <p class="item-code text-small"></p>
+        </div>
+        <button class="btn btn-icon item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+      </div>
+    </article>
+  </template>
+
+  <div class="modal fade" id="add-item-modal" tabindex="-1" aria-labelledby="add-item-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="add-item-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="add-item-title">Add menu item</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label" for="new-item-name">Item name</label>
+            <input class="form-control" id="new-item-name" type="text" maxlength="120" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="new-item-category">Category</label>
+            <select class="form-select" id="new-item-category" required></select>
+          </div>
+          <label class="form-label" for="new-item-photo">Image URL <span class="text-muted-brand fw-normal">(optional)</span></label>
+          <input class="form-control" id="new-item-photo" type="url" placeholder="https://…" maxlength="2000" aria-describedby="new-item-photo-help">
+          <p class="text-small text-muted-brand mt-2 mb-0" id="new-item-photo-help">Use a direct HTTPS image link. You can add a photo later.</p>
+          <p class="text-small order-message mt-2" id="add-item-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="save-item" type="submit">Save item</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="photo-modal" tabindex="-1" aria-labelledby="photo-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="photo-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="photo-title">Item photo</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="copy mb-3" id="photo-item"></p>
+          <label class="form-label" for="photo-url">Image URL</label>
+          <input class="form-control" id="photo-url" type="url" placeholder="https://…" maxlength="2000" aria-describedby="photo-help">
+          <p class="text-small text-muted-brand mt-2 mb-0" id="photo-help">Use a direct HTTPS image link. Clear the field to remove the photo.</p>
+          <p class="text-small order-message mt-2" id="photo-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="save-photo" type="submit">Save photo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="order-modal" tabindex="-1" aria-labelledby="order-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="order-modal-title">Order details</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-small text-muted-brand" id="order-meta"></p>
+          <ul class="list-group list-group-flush" id="order-detail-lines"></ul>
+          <div class="border-top mt-3 pt-3" id="order-confirmation" hidden>
+            <h3 class="subtitle" id="order-confirmation-title" tabindex="-1"></h3>
+            <p class="copy mb-0" id="order-confirmation-message"></p>
+          </div>
+          <p class="text-small order-message mt-2 mb-0" id="status-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer" id="order-actions">
+          <button class="btn btn-soft order-delete-button me-auto" id="delete-order" type="button">Delete order</button>
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Close</button>
+          <button class="btn btn-soft" id="cancel-order" type="button">Cancel order</button>
+          <button class="btn btn-brand" id="complete-order" type="button">Mark completed</button>
+        </div>
+        <div class="modal-footer" id="order-confirmation-actions" hidden>
+          <button class="btn btn-soft" id="back-to-order" type="button">Go back</button>
+          <button class="btn btn-brand" id="confirm-order-action" type="button"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/admin.js"></script>
+</body>
+</html>

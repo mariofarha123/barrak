@@ -1,0 +1,143 @@
+:root {
+  /* The three source colors are sampled from the Barrak logo. */
+  --brand-red: #9c2f35;
+  --brand-sage: #6a7b73;
+  --brand-cream: #f6eada;
+  --brand-red-dark: #742229;
+  --brand-sage-dark: #44584e;
+  --ink: #2d2522;
+  --muted: #695f58;
+  --surface: #fffefa;
+  --canvas: #faf7f2;
+  --line: #e9e0d6;
+  --red-tint: #f8e9e6;
+  --sage-tint: #e8eee9;
+  --cream-tint: #f7eee1;
+
+  --font-display: "DM Serif Display", Georgia, serif;
+  --font-body: "DM Sans", system-ui, sans-serif;
+  --size-title: 44px;
+  --size-section: 22px;
+  --size-subtitle: 16px;
+  --size-copy: 16px;
+  --size-small: 14px;
+  --radius-card: 16px;
+  --radius-control: 9px;
+
+  --bs-body-font-family: var(--font-body);
+  --bs-body-font-size: var(--size-copy);
+  --bs-body-color: var(--ink);
+  --bs-body-bg: var(--canvas);
+  --bs-border-color: var(--line);
+  --bs-link-color: var(--brand-red);
+  --bs-link-hover-color: var(--brand-red-dark);
+}
+
+[hidden] { display: none !important; }
+
+.page-title {
+  margin: 0 0 7px;
+  font-family: var(--font-display);
+  font-size: var(--size-title);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.6px;
+}
+
+.section-title {
+  margin: 0 0 4px;
+  font-size: var(--size-section);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.4px;
+}
+
+.subtitle {
+  margin: 0 0 5px;
+  font-size: var(--size-subtitle);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.copy { font-size: var(--size-copy); line-height: 1.5; }
+.text-small, .form-label { font-size: var(--size-small); line-height: 1.4; }
+.text-muted-brand { color: var(--muted); }
+.tone-red { color: var(--brand-red); background: var(--red-tint); }
+.tone-sage { color: var(--brand-sage-dark); background: var(--sage-tint); }
+.tone-cream { color: var(--brand-red-dark); background: var(--cream-tint); }
+
+.card {
+  --bs-card-bg: var(--surface);
+  --bs-card-border-color: var(--line);
+  --bs-card-border-radius: var(--radius-card);
+  --bs-card-inner-border-radius: calc(var(--radius-card) - 1px);
+  --bs-card-cap-bg: transparent;
+}
+
+.btn {
+  --bs-btn-font-size: var(--size-small);
+  --bs-btn-font-weight: 700;
+  --bs-btn-border-radius: var(--radius-control);
+  --bs-btn-padding-y: 9px;
+  --bs-btn-padding-x: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn-brand {
+  --bs-btn-color: #fffefa;
+  --bs-btn-bg: var(--brand-red);
+  --bs-btn-border-color: var(--brand-red);
+  --bs-btn-hover-color: #fffefa;
+  --bs-btn-hover-bg: var(--brand-red-dark);
+  --bs-btn-hover-border-color: var(--brand-red-dark);
+  --bs-btn-active-color: #fffefa;
+  --bs-btn-active-bg: var(--brand-red-dark);
+  --bs-btn-active-border-color: var(--brand-red-dark);
+  --bs-btn-disabled-color: #fffefa;
+  --bs-btn-disabled-bg: var(--brand-red);
+  --bs-btn-disabled-border-color: var(--brand-red);
+}
+
+.btn-soft, .btn-icon {
+  --bs-btn-color: var(--ink);
+  --bs-btn-bg: var(--surface);
+  --bs-btn-border-color: var(--line);
+  --bs-btn-hover-color: var(--brand-red-dark);
+  --bs-btn-hover-bg: var(--red-tint);
+  --bs-btn-hover-border-color: var(--line);
+  --bs-btn-active-color: var(--brand-red-dark);
+  --bs-btn-active-bg: var(--red-tint);
+  --bs-btn-active-border-color: var(--line);
+  --bs-btn-disabled-color: var(--muted);
+  --bs-btn-disabled-bg: var(--surface);
+  --bs-btn-disabled-border-color: var(--line);
+}
+
+.btn-icon { width: 37px; height: 37px; padding: 0; }
+.btn-icon .bi { font-size: 16px; }
+
+.form-control, .form-select {
+  min-height: 42px;
+  border-radius: var(--radius-control);
+  background-color: var(--surface);
+  font-size: var(--size-small);
+}
+
+.form-control::placeholder { color: var(--muted); }
+.form-control:focus, .form-select:focus {
+  border-color: var(--brand-sage);
+  background-color: var(--surface);
+  box-shadow: 0 0 0 3px var(--sage-tint);
+}
+
+.btn:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--brand-sage-dark);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
+.form-label { font-weight: 700; }
+.modal-content { background-color: var(--surface); border-radius: var(--radius-card); }

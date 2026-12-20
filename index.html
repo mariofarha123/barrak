@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Order from Barrak Pastry &amp; Coffee Shop and earn points toward in-store rewards.">
+  <title>Barrak Pastry &amp; Coffee Shop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="./assets/css/theme.css">
+  <link rel="stylesheet" href="./assets/css/shop.css">
+</head>
+<body>
+  <a class="visually-hidden-focusable shop-skip" href="#shop-content">Skip to content</a>
+  <header class="shop-header">
+    <nav class="navbar shop-shell shop-navbar" aria-label="Shop navigation">
+      <a class="shop-brand" href="./" aria-label="Barrak home">
+        <span class="shop-logo"><img src="./assets/images/barrak-logo.png" alt=""></span>
+        <span><span class="shop-brand-name">Barrak</span><span class="shop-brand-caption text-small">Pastry &amp; Coffee Shop</span></span>
+      </a>
+      <div class="nav shop-nav">
+        <a class="nav-link" href="#menu">Menu</a>
+        <a class="nav-link" href="#rewards">Rewards</a>
+        <a class="nav-link" href="#activity">Activity</a>
+      </div>
+      <button class="btn btn-soft shop-cart-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#shop-cart" aria-controls="shop-cart">
+        <i class="bi bi-bag" aria-hidden="true"></i> Order <span class="cart-count" id="cart-count">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="shop-shell" id="shop-content">
+    <section class="shop-hero" aria-labelledby="shop-title">
+      <div class="hero-content">
+        <p class="text-small hero-location"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar, Lebanon</p>
+        <h1 class="page-title" id="shop-title">The World of Taste</h1>
+        <p class="copy text-muted-brand">Cakes, pastries, and specialty coffee. Order for pickup and earn points toward an in-store treat.</p>
+        <div class="hero-actions">
+          <a class="btn btn-brand" href="#menu">Explore the menu</a>
+          <a class="btn btn-soft" href="#rewards">View rewards</a>
+        </div>
+      </div>
+      <div class="card points-card">
+        <div class="points-heading"><i class="bi bi-stars" aria-hidden="true"></i><span class="text-small">Available points</span></div>
+        <p class="points-number" id="points-balance">—</p>
+        <p class="points-pending text-small" id="points-pending" hidden></p>
+        <p class="points-rule text-small" id="points-rule"></p>
+      </div>
+    </section>
+
+    <p class="alert alert-danger text-small" id="shop-error" role="alert" hidden></p>
+    <div class="visually-hidden" id="shop-announcement" role="status" aria-atomic="true"></div>
+
+    <section class="shop-section" id="rewards" aria-labelledby="rewards-title">
+      <div class="shop-section-heading">
+        <h2 class="section-title" id="rewards-title">Your rewards</h2>
+        <p class="copy text-muted-brand mb-0">Use your available points and show your reward code at the counter.</p>
+      </div>
+      <div class="rewards-grid" id="rewards-grid"></div>
+    </section>
+
+    <section class="shop-section" id="menu" aria-labelledby="menu-title">
+      <div class="shop-section-heading">
+        <h2 class="section-title" id="menu-title">Explore the menu</h2>
+        <p class="text-small text-muted-brand mb-0" id="shop-results" role="status">Loading menu…</p>
+      </div>
+      <div class="shop-filters">
+        <label class="shop-search">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <span class="visually-hidden">Search the menu</span>
+          <input class="form-control" id="shop-search" type="search" placeholder="Search the menu" autocomplete="off" disabled>
+        </label>
+        <label>
+          <span class="visually-hidden">Menu category</span>
+          <select class="form-select" id="shop-category" disabled><option value="">All categories</option></select>
+        </label>
+      </div>
+      <div class="shop-menu-grid" id="shop-menu"></div>
+      <div class="card shop-empty" id="shop-menu-empty" hidden>
+        <h3 class="subtitle">No matching items</h3>
+        <p class="copy text-muted-brand mb-0">Try another search or choose a different category.</p>
+      </div>
+      <nav class="shop-pagination" id="shop-pagination" aria-label="Menu pages" hidden>
+        <button class="btn btn-soft" id="shop-previous" type="button">Previous</button>
+        <span class="text-small text-muted-brand" id="shop-page"></span>
+        <button class="btn btn-soft" id="shop-next" type="button">Next</button>
+      </nav>
+    </section>
+
+    <section class="shop-section" id="activity" aria-labelledby="activity-title">
+      <div class="shop-section-heading">
+        <h2 class="section-title" id="activity-title">Order &amp; reward activity</h2>
+        <p class="copy text-muted-brand mb-0">Find your order references, earned points, and in-store reward codes.</p>
+      </div>
+      <div class="card shop-empty" id="shop-activity-empty" hidden>
+        <i class="bi bi-receipt" aria-hidden="true"></i>
+        <h3 class="subtitle">No activity yet</h3>
+        <p class="copy text-muted-brand mb-0">Your orders and claimed rewards will appear here.</p>
+      </div>
+      <ul class="list-group shop-activity" id="shop-activity"></ul>
+    </section>
+  </main>
+
+  <footer class="shop-footer">
+    <div class="shop-shell footer-inner">
+      <span class="text-small">Barrak Pastry &amp; Coffee Shop</span>
+      <span class="text-small text-muted-brand">Preview orders and points are saved in this browser.</span>
+      <a class="shop-social text-small" href="https://www.instagram.com/barrak_dea/">
+        <i class="bi bi-instagram" aria-hidden="true"></i> @barrak_dea
+      </a>
+    </div>
+  </footer>
+
+  <template id="shop-item-template">
+    <article class="card menu-card">
+      <div class="card-body menu-card-body">
+        <span class="menu-item-icon"><i class="bi" aria-hidden="true"></i></span>
+        <div class="menu-card-details">
+          <p class="text-small menu-card-category"></p>
+          <h3 class="subtitle menu-card-name"></h3>
+        </div>
+        <button class="btn btn-soft menu-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</button>
+      </div>
+    </article>
+  </template>
+
+  <aside class="offcanvas offcanvas-end shop-cart" id="shop-cart" tabindex="-1" aria-labelledby="shop-cart-title">
+    <div class="offcanvas-header">
+      <h2 class="section-title mb-0" id="shop-cart-title">Your order</h2>
+      <button class="btn-close" type="button" data-bs-dismiss="offcanvas" aria-label="Close order"></button>
+    </div>
+    <div class="offcanvas-body">
+      <div class="shop-empty" id="shop-cart-empty">
+        <i class="bi bi-bag" aria-hidden="true"></i>
+        <h3 class="subtitle">Your order is empty</h3>
+        <p class="copy text-muted-brand mb-0">Add an item from the menu to get started.</p>
+      </div>
+      <ul class="list-group list-group-flush" id="shop-cart-lines" aria-label="Order items" hidden></ul>
+    </div>
+    <div class="shop-cart-footer">
+      <p class="cart-summary"><span class="text-small">Points after completion</span><strong id="cart-points">0</strong></p>
+      <button class="btn btn-brand w-100" id="submit-shop-order" type="button" disabled>Place pickup order</button>
+      <p class="text-small text-muted-brand mt-2 mb-0">Pick up and pay in store.</p>
+      <p class="text-small shop-form-error mt-2 mb-0" id="cart-error" role="alert" hidden></p>
+    </div>
+  </aside>
+
+  <div class="modal fade" id="redeem-dialog" tabindex="-1" aria-labelledby="redeem-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="redeem-title">Claim your reward</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="copy mb-2" id="redeem-summary"></p>
+          <p class="text-small text-muted-brand mb-0">Your points will be deducted when you claim the reward. Show the code at the counter to collect your item.</p>
+          <p class="text-small shop-form-error mt-2 mb-0" id="redeem-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="confirm-reward" type="button">Claim reward</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="confirmation-dialog" tabindex="-1" aria-labelledby="confirmation-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="confirmation-title"></h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="confirmation-code" id="confirmation-code"></p>
+          <p class="copy mb-0" id="confirmation-copy"></p>
+        </div>
+        <div class="modal-footer">
+          <a class="btn btn-brand" href="#activity" id="confirmation-activity">View activity</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="./assets/js/data.js"></script>
+  <script src="./assets/js/shop.js"></script>
+</body>
+</html>
