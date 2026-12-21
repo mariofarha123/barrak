@@ -220,9 +220,9 @@
             <label class="form-label" for="new-item-category">Category</label>
             <select class="form-select" id="new-item-category" required></select>
           </div>
-          <label class="form-label" for="new-item-photo">Image URL <span class="text-muted-brand fw-normal">(optional)</span></label>
-          <input class="form-control" id="new-item-photo" type="url" placeholder="https://…" maxlength="2000" aria-describedby="new-item-photo-help">
-          <p class="text-small text-muted-brand mt-2 mb-0" id="new-item-photo-help">Use a direct HTTPS image link. You can add a photo later.</p>
+          <label class="form-label" for="new-item-photo">Item photo <span class="text-muted-brand fw-normal">(optional)</span></label>
+          <input class="form-control" id="new-item-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="new-item-photo-help">
+          <p class="text-small text-muted-brand mt-2 mb-0" id="new-item-photo-help">Choose a JPEG, PNG, or WebP file up to 15 MB.</p>
           <p class="text-small order-message mt-2" id="add-item-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">
@@ -242,9 +242,13 @@
         </div>
         <div class="modal-body">
           <p class="copy mb-3" id="photo-item"></p>
-          <label class="form-label" for="photo-url">Image URL</label>
-          <input class="form-control" id="photo-url" type="url" placeholder="https://…" maxlength="2000" aria-describedby="photo-help">
-          <p class="text-small text-muted-brand mt-2 mb-0" id="photo-help">Use a direct HTTPS image link. Clear the field to remove the photo.</p>
+          <label class="form-label" for="photo-upload">Upload a photo</label>
+          <input class="form-control" id="photo-upload" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help">
+          <p class="text-small text-muted-brand mt-2 mb-0" id="photo-help">Choose a JPEG, PNG, or WebP file up to 15 MB.</p>
+          <div class="form-check mt-3" id="photo-remove-option" hidden>
+            <input class="form-check-input" id="photo-remove" type="checkbox">
+            <label class="form-check-label text-small" for="photo-remove">Remove current photo</label>
+          </div>
           <p class="text-small order-message mt-2" id="photo-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">

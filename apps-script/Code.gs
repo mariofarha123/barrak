@@ -3,6 +3,9 @@ const ITEM_HEADERS = ['ID', 'ItemName', 'CategoryID', 'CategoryName', 'ItemOnlin
 const ITEM_REQUEST_HEADER = 'AdminRequestID';
 const RECENT_ORDER_LIMIT = 100;
 const QUANTITY_LIMIT = 99;
+const PHOTO_MAX_BYTES = 1536 * 1024;
+const PHOTO_FOLDER_PROPERTY = 'ITEM_PHOTO_FOLDER_ID';
+const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 function doGet(event) {
   const path = (event?.pathInfo || '').replace(/\/$/, '');
@@ -22,7 +25,7 @@ function createItem(request) {
   const requestId = recordId_(request?.requestId);
   const name = text_(request.name);
   const categoryId = text_(request.categoryId);
-  const imageUrl = validateImageUrl_(request.imageUrl);
+  const photo = photoUpload_(request.photo, requestId);
   if (!name || name.length > 120 || name.startsWith('=')) {
     throw new Error('Enter an item name of up to 120 characters that does not start with an equals sign.');
   }
@@ -68,7 +71,7 @@ function createItem(request) {
       CategoryName: group ? text_(group[groups.columns.CategoryName]) : text_(existingCategory[columns.CategoryName]) || 'Uncategorized',
       CategorySortNo: group?.[groups.columns.CategorySortNo] ?? '',
       ItemSortNo: highestSort + 1,
-      ItemOnlinePicture: imageUrl,
+      ItemOnlinePicture: photo ? storePhoto_(photo) : validateImageUrl_(request.imageUrl),
       [ITEM_REQUEST_HEADER]: requestId
     };
     const row = Array(sheet.getLastColumn()).fill('');
@@ -82,14 +85,80 @@ function createItem(request) {
 
 function saveItemImage(itemId, imageUrl) {
   const url = validateImageUrl_(imageUrl);
+  return updateItemImage_(itemId, () => url);
+}
+
+function saveItemPhoto(itemId, requestId, upload) {
+  const photo = photoUpload_(upload, recordId_(requestId));
+  return updateItemImage_(itemId, () => photo ? storePhoto_(photo) : '');
+}
+
+function updateItemImage_(itemId, imageReference) {
   return withWriteLock_(() => {
     const sheet = namedSheet_(openBook_(), 'Merged Items');
     const { rows, columns } = readSheet_(sheet, ['ID', 'ItemOnlinePicture']);
     const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId));
     if (index < 0) throw new Error('This item could not be found.');
-    sheet.getRange(index + 2, columns.ItemOnlinePicture + 1).setValue(url);
-    return url;
+    const reference = imageReference();
+    sheet.getRange(index + 2, columns.ItemOnlinePicture + 1).setValue(reference);
+    return reference;
   });
+}
+
+function getItemPhoto(reference) {
+  const id = photoId_(reference);
+  const folderId = PropertiesService.getScriptProperties().getProperty(PHOTO_FOLDER_PROPERTY);
+  if (!id || !folderId) throw new Error('Photo unavailable.');
+  const file = DriveApp.getFileById(id);
+  const parents = file.getParents();
+  let inFolder = false;
+  while (parents.hasNext()) {
+    if (parents.next().getId() === folderId) {
+      inFolder = true;
+      break;
+    }
+  }
+  const type = file.getMimeType();
+  if (!inFolder || file.isTrashed() || !Object.prototype.hasOwnProperty.call(PHOTO_EXTENSIONS, type) ||
+      file.getSize() > PHOTO_MAX_BYTES) {
+    throw new Error('Photo unavailable.');
+  }
+  return `data:${type};base64,${Utilities.base64Encode(file.getBlob().getBytes())}`;
+}
+
+function photoId_(reference) {
+  return /^photo:([a-z\d_-]+)$/i.exec(text_(reference))?.[1];
+}
+
+function photoUpload_(upload, requestId) {
+  if (upload == null) return null;
+  const { type, data } = upload;
+  if (!Object.prototype.hasOwnProperty.call(PHOTO_EXTENSIONS, type) ||
+      typeof data !== 'string' || data.length > Math.ceil(PHOTO_MAX_BYTES / 3) * 4) {
+    throw new Error('Choose a supported photo within the upload limit.');
+  }
+  const bytes = Utilities.base64Decode(data);
+  const matches = (signature, offset = 0) => signature.every((value, index) =>
+    index + offset < bytes.length && (bytes[index + offset] & 255) === value);
+  const validFormat = (
+    (type === 'image/jpeg' && matches([255, 216, 255])) ||
+    (type === 'image/png' && matches([137, 80, 78, 71, 13, 10, 26, 10])) ||
+    (type === 'image/webp' && matches([82, 73, 70, 70]) && matches([87, 69, 66, 80], 8))
+  );
+  if (!validFormat || bytes.length > PHOTO_MAX_BYTES) throw new Error('Choose a valid JPEG, PNG, or WebP photo.');
+  return Utilities.newBlob(bytes, type, `barrak-${requestId}.${PHOTO_EXTENSIONS[type]}`);
+}
+
+function storePhoto_(photo) {
+  const properties = PropertiesService.getScriptProperties();
+  const folderId = properties.getProperty(PHOTO_FOLDER_PROPERTY);
+  const folder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.createFolder('Barrak Item Photos');
+  if (!folderId) properties.setProperty(PHOTO_FOLDER_PROPERTY, folder.getId());
+
+  // The same upload request can safely retry after a lost response or a sheet write failure.
+  const matching = folder.getFilesByName(photo.getName());
+  const file = matching.hasNext() ? matching.next() : folder.createFile(photo);
+  return `photo:${file.getId()}`;
 }
 
 function saveOrder(request) {
@@ -213,7 +282,7 @@ function readCatalog_(
     items.push({
       id, name, categoryId, categoryName: categories.get(categoryId).name,
       secondName: text_(row[catalog.columns.ItemSecondName]),
-      imageUrl: validImageUrl_(text_(row[catalog.columns.ItemOnlinePicture])),
+      imageUrl: validPhotoReference_(text_(row[catalog.columns.ItemOnlinePicture])),
       sort: sortValue_(row[catalog.columns.ItemSortNo])
     });
   }
@@ -284,6 +353,10 @@ function sortValue_(value) {
 
 function validImageUrl_(url) {
   return url.length <= 2000 && /^https:\/\/[a-z\d.-]+(?::\d+)?(?:[/?#][^\s]*)?$/i.test(url) ? url : '';
+}
+
+function validPhotoReference_(reference) {
+  return photoId_(reference) ? reference : validImageUrl_(reference);
 }
 
 function validateImageUrl_(value) {

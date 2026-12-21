@@ -1,7 +1,7 @@
 (() => {
   const byId = id => document.getElementById(id);
   const data = window.barrakData;
-  const { imageLink, orderCode, maxQuantity: quantityLimit } = data;
+  const { hasPhoto, orderCode, maxQuantity: quantityLimit } = data;
   const pageSize = 9;
   const number = new Intl.NumberFormat('en');
   const date = new Intl.DateTimeFormat('en-GB', {
@@ -26,7 +26,11 @@
   const newItemCategory = byId('new-item-category');
   const newItemPhoto = byId('new-item-photo');
   let itemRequestId;
-  const photoUrl = byId('photo-url');
+  const photoForm = byId('photo-form');
+  const photoUpload = byId('photo-upload');
+  const photoRemove = byId('photo-remove');
+  const savePhotoButton = byId('save-photo');
+  let photoRequestId;
   const photoDialog = byId('photo-modal');
   const orderDialog = byId('order-modal');
   const completeOrderButton = byId('complete-order');
@@ -38,6 +42,13 @@
   const orderModal = bootstrap.Modal.getOrCreateInstance(orderDialog);
   let orderChangePending = false;
   let pendingOrderAction;
+  const photoObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      photoObserver.unobserve(entry.target);
+      showCardPhoto(entry.target);
+    }
+  }, { rootMargin: '160px' });
 
   function make(tag, classes, text) {
     const element = document.createElement(tag);
@@ -106,15 +117,35 @@
   }
 
   function showPhotoCount() {
-    byId('photo-count').textContent = number.format(state.catalog.filter(item => imageLink(item.imageUrl)).length);
+    byId('photo-count').textContent = number.format(state.catalog.filter(item => hasPhoto(item.imageUrl)).length);
+  }
+
+  async function showCardPhoto(photo) {
+    const image = photo.querySelector('img');
+    const placeholder = photo.querySelector('.photo-placeholder');
+    const unavailable = () => {
+      image.hidden = true;
+      placeholder.hidden = false;
+      placeholder.querySelector('.placeholder-label').textContent = 'Photo unavailable';
+    };
+    try {
+      const url = await data.photoSource(photo.dataset.photoReference);
+      if (!photo.isConnected) return;
+      image.addEventListener('load', () => {
+        image.classList.add('is-loaded');
+        placeholder.hidden = true;
+      }, { once: true });
+      image.addEventListener('error', unavailable, { once: true });
+      image.hidden = false;
+      image.src = url;
+    } catch {
+      unavailable();
+    }
   }
 
   function makeItemCard(item) {
     const card = byId('item-template').content.firstElementChild.cloneNode(true);
     const photo = card.querySelector('.item-photo');
-    const image = photo.querySelector('img');
-    const placeholder = photo.querySelector('.photo-placeholder');
-    const url = imageLink(item.imageUrl);
     const tones = ['sage', 'cream', 'red'];
     photo.dataset.tone = tones[item.id.charCodeAt(item.id.length - 1) % tones.length];
     photo.dataset.itemId = item.id;
@@ -122,23 +153,15 @@
     photo.addEventListener('click', () => {
       state.photoItem = item;
       byId('photo-item').textContent = `${item.name} · #${item.id}`;
-      photoUrl.value = url;
+      photoForm.reset();
+      photoRequestId = undefined;
+      byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
       message('photo-error');
       photoModal.show(photo);
     });
-    if (url) {
-      image.addEventListener('load', () => {
-        image.classList.add('is-loaded');
-        placeholder.hidden = true;
-      });
-      image.addEventListener('error', () => {
-        image.hidden = true;
-        placeholder.hidden = false;
-        placeholder.querySelector('.placeholder-label').textContent = 'Photo unavailable';
-      });
-      // Keep the placeholder visible while the image loads.
-      image.hidden = false;
-      image.src = url;
+    if (hasPhoto(item.imageUrl)) {
+      photo.dataset.photoReference = item.imageUrl;
+      photoObserver.observe(photo);
     }
     card.querySelector('.item-category').textContent = item.categoryName;
     card.querySelector('.item-name').textContent = item.name;
@@ -169,6 +192,7 @@
     const start = (state.page - 1) * pageSize;
     const visible = filtered.slice(start, start + pageSize);
 
+    photoObserver.disconnect();
     grid.replaceChildren(...visible.map(makeItemCard));
     byId('catalog-empty').hidden = filtered.length !== 0;
     byId('catalog-pagination').hidden = pageCount <= 1;
@@ -377,29 +401,22 @@
     event.preventDefault();
     if (saveItemButton.disabled) return;
     const name = newItemName.value.trim();
-    const raw = newItemPhoto.value.trim();
-    const imageUrl = imageLink(raw);
     if (!name || name.startsWith('=')) {
       const error = name ? 'Start the item name with a character other than an equals sign.' : 'Enter an item name.';
       message('add-item-error', error);
       newItemName.focus();
       return;
     }
-    if (raw && !imageUrl) {
-      message('add-item-error', 'Enter a direct HTTPS image link.');
-      newItemPhoto.focus();
-      return;
-    }
-
     itemRequestId ??= crypto.randomUUID();
     const controls = [newItemName, newItemCategory, newItemPhoto, saveItemButton];
-    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value, imageUrl };
+    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value };
+    const file = newItemPhoto.files[0];
     controls.forEach(control => { control.disabled = true; });
     saveItemButton.textContent = 'Saving…';
     message('add-item-error');
     let result;
     try {
-      result = await data.createItem(request);
+      result = await data.createItem(request, file);
     } catch (error) {
       message('add-item-error', errorText(error));
     } finally {
@@ -497,7 +514,10 @@
   });
   addItemDialog.addEventListener('hidden.bs.modal', () => addItemButton.focus());
 
-  photoDialog.addEventListener('shown.bs.modal', () => photoUrl.focus());
+  photoDialog.addEventListener('shown.bs.modal', () => photoUpload.focus());
+  photoDialog.addEventListener('hide.bs.modal', event => {
+    if (savePhotoButton.disabled) event.preventDefault();
+  });
   photoDialog.addEventListener('hidden.bs.modal', () => {
     grid.querySelector(`[data-item-id="${CSS.escape(state.photoItem.id)}"]`)?.focus();
   });
@@ -507,32 +527,45 @@
   });
   orderDialog.addEventListener('shown.bs.modal', () => disableOrderActions(false));
   orderDialog.addEventListener('hide.bs.modal', event => { if (orderChangePending) event.preventDefault(); });
-  byId('photo-form').addEventListener('submit', async event => {
+  photoUpload.addEventListener('change', () => {
+    if (photoUpload.files.length) photoRemove.checked = false;
+    photoRequestId = undefined;
+  });
+  photoRemove.addEventListener('change', () => {
+    if (photoRemove.checked) photoUpload.value = '';
+    photoRequestId = undefined;
+  });
+  photoForm.addEventListener('submit', async event => {
     event.preventDefault();
-    const raw = photoUrl.value.trim();
-    const url = imageLink(raw);
-    if (raw && !url) {
-      message('photo-error', 'Enter a direct HTTPS image link.');
+    if (savePhotoButton.disabled) return;
+    const file = photoUpload.files[0];
+    if (!file && !photoRemove.checked) {
+      message('photo-error', 'Choose a photo file.');
+      photoUpload.focus();
       return;
     }
-    const submit = byId('save-photo');
-    if (submit.disabled) return;
     const item = state.photoItem;
-    submit.disabled = true;
+    photoRequestId ??= crypto.randomUUID();
+    const controls = [photoUpload, photoRemove, savePhotoButton];
+    controls.forEach(control => { control.disabled = true; });
+    savePhotoButton.textContent = 'Saving…';
     message('photo-error');
+    let saved;
     try {
-      const saved = await data.saveImage(item.id, url);
-      const current = state.catalog.find(entry => entry.id === item.id);
-      if (current) current.imageUrl = saved;
-      photoModal.hide();
-      renderCatalog();
-      showPhotoCount();
-      announce(saved ? 'Item photo saved.' : 'Item photo removed.');
+      saved = await data.savePhoto(item.id, photoRequestId, file);
     } catch (error) {
       message('photo-error', errorText(error));
     } finally {
-      submit.disabled = false;
+      controls.forEach(control => { control.disabled = false; });
+      savePhotoButton.textContent = 'Save photo';
     }
+    if (saved === undefined) return;
+    const current = state.catalog.find(entry => entry.id === item.id);
+    if (current) current.imageUrl = saved;
+    photoModal.hide();
+    renderCatalog();
+    showPhotoCount();
+    announce(saved ? 'Item photo saved.' : 'Item photo removed.');
   });
 
   async function applyOrderAction(action) {

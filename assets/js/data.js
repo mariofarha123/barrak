@@ -2,6 +2,8 @@
   const bridge = window.google?.script?.run;
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
+  const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   const maxQuantity = 99;
   const loyalty = {
     pointsPerItem: 10,
@@ -83,8 +85,11 @@
     return { ...previewCatalog(state), ...customerActivity(state) };
   }
 
-  async function createItem(request) {
-    if (bridge) return callGoogle('createItem', request);
+  async function createItem(request, file) {
+    const photo = file ? await preparePhoto(file) : null;
+    if (bridge) return callGoogle('createItem', { ...request, photo: photo ? await encodePhoto(photo) : null });
+
+    const imageUrl = photo ? await savePreviewPhoto(request.requestId, photo) : '';
 
     return updatePreview(state => {
       const existing = state.createdItems.find(entry => entry.requestId === request.requestId);
@@ -99,20 +104,101 @@
         secondName: request.name,
         categoryId: category.id,
         categoryName: category.name,
-        imageUrl: request.imageUrl
+        imageUrl
       };
       state.createdItems.push({ requestId: request.requestId, item });
       return { ...previewCatalog(state), itemId: item.id };
     });
   }
 
-  async function saveImage(itemId, url) {
-    if (bridge) return callGoogle('saveItemImage', itemId, url);
+  async function savePhoto(itemId, requestId, file) {
+    const photo = file ? await preparePhoto(file) : null;
+    if (bridge) return callGoogle('saveItemPhoto', itemId, requestId, photo ? await encodePhoto(photo) : null);
 
+    const imageUrl = photo ? await savePreviewPhoto(requestId, photo) : '';
     return updatePreview(state => {
-      state.images[itemId] = url;
-      return url;
+      if (!previewCatalog(state).items.some(item => item.id === itemId)) throw new Error('This item could not be found.');
+      state.images[itemId] = imageUrl;
+      return imageUrl;
     });
+  }
+
+  async function preparePhoto(file) {
+    if (!photoTypes.has(file.type) || !file.size) throw new Error('Choose a JPEG, PNG, or WebP image.');
+    if (file.size > 15 * 1024 * 1024) throw new Error('Choose an image up to 15 MB.');
+
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+    } catch {
+      throw new Error('This image could not be opened. Choose another file.');
+    }
+    const canvas = document.createElement('canvas');
+    try {
+      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+      const photo = await new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
+      if (!photo || photo.size > 1536 * 1024) throw new Error('Choose a smaller image.');
+      return photo;
+    } finally {
+      bitmap.close();
+      canvas.width = 0;
+    }
+  }
+
+  function readPhotoData(photo) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('The photo could not be read.'));
+      reader.readAsDataURL(photo);
+    });
+  }
+
+  async function encodePhoto(photo) {
+    const url = await readPhotoData(photo);
+    return { type: photo.type, data: url.slice(url.indexOf(',') + 1) };
+  }
+
+  async function previewPhotoStore(mode, operation) {
+    const database = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('barrak-photos', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('photos');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(new Error('The browser could not open photo storage.'));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = database.transaction('photos', mode);
+        const request = operation(transaction.objectStore('photos'));
+        transaction.oncomplete = () => resolve(request.result);
+        transaction.onabort = () => reject(new Error('The browser could not access the saved photo.'));
+      });
+    } finally {
+      database.close();
+    }
+  }
+
+  async function savePreviewPhoto(requestId, photo) {
+    await previewPhotoStore('readwrite', photos => photos.put(photo, requestId));
+    return `photo:${requestId}`;
+  }
+
+  function hasPhoto(reference) {
+    return photoRefPattern.test(reference) || Boolean(imageLink(reference));
+  }
+
+  async function photoSource(reference) {
+    const match = photoRefPattern.exec(reference);
+    if (!match) return imageLink(reference);
+    if (bridge) return callGoogle('getItemPhoto', reference);
+
+    const photo = await previewPhotoStore('readonly', photos => photos.get(match[1]));
+    if (!photo) throw new Error('Photo unavailable.');
+    return readPhotoData(photo);
   }
 
   async function saveOrder(request) {
@@ -228,7 +314,7 @@
     load,
     loadShop,
     createItem,
-    saveImage,
+    savePhoto,
     saveOrder,
     placeCustomerOrder,
     redeemReward,
@@ -237,6 +323,7 @@
     deleteOrder,
     onPreviewChange,
     orderCode,
-    imageLink
+    hasPhoto,
+    photoSource
   };
 })();
