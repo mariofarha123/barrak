@@ -116,18 +116,8 @@
     byId('first-name').focus();
   }
 
-  function itemStyle(item) {
-    if (item.categoryName.toLowerCase().includes('coffee')) return ['tone-sage', 'bi-cup-hot'];
-    if (item.categoryName.toLowerCase().includes('barrad')) return ['tone-red', 'bi-cup-straw'];
-    return ['tone-cream', 'bi-cake2'];
-  }
-
   function makeMenuCard(item) {
     const card = byId('shop-item-template').content.firstElementChild.cloneNode(true);
-    const symbol = card.querySelector('.menu-item-icon');
-    const [tone, glyph] = itemStyle(item);
-    symbol.classList.add(tone);
-    symbol.querySelector('.bi').classList.add(glyph);
     card.querySelector('.menu-card-category').textContent = item.categoryName;
     card.querySelector('.menu-card-name').textContent = item.name;
     const button = card.querySelector('.menu-add');
@@ -164,14 +154,11 @@
     for (const reward of rewards) {
       const item = catalog.get(reward.itemId);
       if (!item) continue;
-      const [tone, glyph] = itemStyle(item);
       const card = make('article', 'card reward-card');
-      const heading = make('div', 'reward-heading');
-      const symbol = make('span', `reward-icon ${tone}`);
-      symbol.append(icon(glyph));
-      heading.append(symbol, make('h3', 'subtitle reward-name mb-0', item.name));
+      const heading = make('h3', 'subtitle reward-name mb-0', item.name);
       const remaining = reward.points - balance;
-      const button = make('button', 'btn btn-soft reward-button', remaining > 0 ? `${number.format(remaining)} pts to go` : 'Redeem');
+      const style = remaining > 0 ? 'btn-soft' : 'btn-brand';
+      const button = make('button', `btn ${style} reward-button`, remaining > 0 ? `${number.format(remaining)} pts to go` : 'Redeem');
       button.type = 'button';
       button.disabled = remaining > 0;
       button.setAttribute('aria-label', remaining > 0

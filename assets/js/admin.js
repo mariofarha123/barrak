@@ -85,9 +85,7 @@
     byId('orders-view').hidden = catalog;
     byId('page-title').textContent = catalog ? 'Menu catalog' : 'Orders';
     byId('page-crumb').textContent = catalog ? 'Catalog' : 'Orders';
-    byId('page-description').textContent = catalog
-      ? 'Browse the menu, manage item photos, and build an order.'
-      : 'Review saved orders and mark them completed.';
+    byId('catalog-stats').hidden = !catalog;
     for (const button of document.querySelectorAll('[data-view]')) {
       const current = button.dataset.view === view;
       button.classList.toggle('active', current);
@@ -146,10 +144,9 @@
   function makeItemCard(item) {
     const card = byId('item-template').content.firstElementChild.cloneNode(true);
     const photo = card.querySelector('.item-photo');
-    const tones = ['sage', 'cream', 'red'];
-    photo.dataset.tone = tones[item.id.charCodeAt(item.id.length - 1) % tones.length];
     photo.dataset.itemId = item.id;
     photo.setAttribute('aria-label', `Edit photo for ${item.name}, item ${item.id}`);
+    photo.title = hasPhoto(item.imageUrl) ? 'Edit item photo' : 'Upload item photo';
     photo.addEventListener('click', () => {
       state.photoItem = item;
       byId('photo-item').textContent = `${item.name} · #${item.id}`;
@@ -194,6 +191,7 @@
 
     photoObserver.disconnect();
     grid.replaceChildren(...visible.map(makeItemCard));
+    byId('catalog-table-wrap').hidden = !visible.length;
     byId('catalog-empty').hidden = filtered.length !== 0;
     byId('catalog-pagination').hidden = pageCount <= 1;
     byId('page-number').textContent = `Page ${state.page} of ${pageCount}`;

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="./assets/css/theme.css">
   <link rel="stylesheet" href="./assets/css/shop.css">
 </head>
-<body>
+<body class="shop-page">
   <a class="visually-hidden-focusable shop-skip" id="shop-skip-link" href="#sign-in-content">Skip to content</a>
   <header class="shop-header">
     <nav class="navbar shop-shell shop-navbar" aria-label="Shop navigation">
@@ -37,14 +37,9 @@
 
   <main class="shop-shell sign-in-shell" id="sign-in-content">
     <div class="sign-in-layout">
-      <section class="sign-in-intro" aria-labelledby="sign-in-intro-title">
-        <p class="text-small sign-in-location"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar, Lebanon</p>
-        <h1 class="page-title" id="sign-in-intro-title">Order ahead.<br> Earn rewards.</h1>
-        <p class="copy mb-0">Browse Barrak’s menu, order for pickup, and use your points for a treat in store.</p>
-      </section>
       <section class="sign-in-panel" aria-labelledby="sign-in-title">
-        <h2 class="section-title" id="sign-in-title">Sign in to Barrak</h2>
-        <p class="copy text-muted-brand">Use the same phone number each time to find your points and orders.</p>
+        <h1 class="page-title" id="sign-in-title">Sign in to Barrak</h1>
+        <p class="copy text-muted-brand">Order for pickup and find your rewards using your phone number.</p>
         <form id="sign-in-form">
           <div class="sign-in-names">
             <div>
@@ -62,8 +57,18 @@
           <p class="text-small shop-form-error mt-2 mb-0" id="sign-in-error" role="alert" hidden></p>
           <button class="btn btn-brand w-100 mt-3" id="submit-sign-in" type="submit" disabled>Continue</button>
         </form>
-        <p class="text-small text-muted-brand mt-3 mb-0">Preview sign-in, orders, and points are saved in this browser.</p>
+        <p class="text-small text-muted-brand mt-3 mb-0">This preview saves your account in this browser.</p>
       </section>
+      <figure class="sign-in-figure">
+        <div class="sign-in-photos">
+          <img class="sign-in-tray" src="./assets/images/barrak-instagram-tray.jpg" alt="A wooden Barrak serving board with glass-covered cups" width="360" height="640" fetchpriority="high">
+          <img class="sign-in-cake" src="./assets/images/barrak-instagram-cake.jpg" alt="Decorated chocolate cakes on display at Barrak" width="480" height="640">
+        </div>
+        <figcaption class="shop-photo-caption text-small">
+          <span>Deir El Ahmar, Lebanon</span>
+          <a class="shop-social" href="https://www.instagram.com/barrak_dea/"><i class="bi bi-instagram" aria-hidden="true"></i> @barrak_dea</a>
+        </figcaption>
+      </figure>
     </div>
   </main>
 
@@ -77,14 +82,24 @@
           <a class="btn btn-brand" href="#menu">Explore the menu</a>
           <a class="btn btn-soft" href="#rewards">View rewards</a>
         </div>
+        <div class="points-summary">
+          <div>
+            <p class="text-small points-customer" id="points-customer"></p>
+            <p class="text-small points-rule" id="points-rule"></p>
+            <p class="points-pending text-small" id="points-pending" hidden></p>
+          </div>
+          <div class="points-balance">
+            <span class="text-small">Available points</span>
+            <p class="points-number" id="points-balance">—</p>
+          </div>
+        </div>
       </div>
-      <div class="card points-card">
-        <p class="text-small points-customer" id="points-customer"></p>
-        <div class="points-heading"><i class="bi bi-stars" aria-hidden="true"></i><span class="text-small">Available points</span></div>
-        <p class="points-number" id="points-balance">—</p>
-        <p class="points-pending text-small" id="points-pending" hidden></p>
-        <p class="points-rule text-small" id="points-rule"></p>
-      </div>
+      <figure class="hero-figure">
+        <img src="./assets/images/barrak-instagram-coffee.jpg" alt="A Barrak barista preparing a drink in a green cup" width="360" height="640" loading="lazy">
+        <figcaption class="shop-photo-caption text-small">
+          <a class="shop-social" href="https://www.instagram.com/barrak_dea/reel/Dg21jDvxYMv/"><i class="bi bi-instagram" aria-hidden="true"></i> From Barrak’s counter</a>
+        </figcaption>
+      </figure>
     </section>
 
     <p class="alert alert-danger text-small" id="shop-error" role="alert" hidden></p>
@@ -151,9 +166,8 @@
   </footer>
 
   <template id="shop-item-template">
-    <article class="card menu-card">
-      <div class="card-body menu-card-body">
-        <span class="menu-item-icon"><i class="bi" aria-hidden="true"></i></span>
+    <article class="menu-card">
+      <div class="menu-card-body">
         <div class="menu-card-details">
           <p class="text-small menu-card-category"></p>
           <h3 class="subtitle menu-card-name"></h3>

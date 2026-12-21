@@ -67,4 +67,10 @@ See [Google's workbook conversion instructions](https://support.google.com/docs/
 
 ## Storefront styling
 
-The customer page uses Barrak’s logo, colors, and a photo-free menu while product photography is pending. The profile informed the warm cream styling and the shop location. [Barrak on Instagram](https://www.instagram.com/barrak_dea/)
+The storefront uses Barrak’s own photos. The menu uses text rows while individual product photography is pending. Staff manage photos and orders from the catalog table. [Barrak on Instagram](https://www.instagram.com/barrak_dea/)
+
+| Storefront photo | Original post |
+| --- | --- |
+| `barrak-instagram-tray.jpg` | [Barrak serving tray](https://www.instagram.com/barrak_dea/reel/DgSVrUPMpLj/) |
+| `barrak-instagram-cake.jpg` | [Chocolate cakes at Barrak](https://www.instagram.com/barrak_dea/p/DhI1b0HJR6K/) |
+| `barrak-instagram-coffee.jpg` | [From the Barrak counter](https://www.instagram.com/barrak_dea/reel/Dg21jDvxYMv/) |

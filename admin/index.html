@@ -22,7 +22,7 @@
           <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
           <span>
             <span class="brand-name" id="brand-name">Barrak</span>
-            <span class="brand-caption text-small">Pastry &amp; Coffee Shop</span>
+            <span class="brand-caption text-small">Staff dashboard</span>
           </span>
         </div>
         <button class="btn-close d-lg-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#navigation" aria-label="Close navigation"></button>
@@ -35,10 +35,6 @@
           <i class="bi bi-receipt" aria-hidden="true"></i> Orders
         </button>
       </nav>
-      <div class="sidebar-footer">
-        <i class="bi bi-cup-hot" aria-hidden="true"></i>
-        <span class="text-small">Shop administration</span>
-      </div>
     </aside>
 
     <div class="workspace">
@@ -62,8 +58,12 @@
       <main class="main-content" id="main-content">
         <div class="page-heading">
           <div>
-            <h1 class="page-title" id="page-title">Menu catalog</h1>
-            <p class="copy text-muted-brand mb-0" id="page-description">Browse the menu, manage item photos, and build an order.</p>
+            <h1 class="section-title" id="page-title">Menu catalog</h1>
+            <p class="text-small text-muted-brand mb-0" id="catalog-stats" aria-label="Catalog summary">
+              <span><strong id="item-count">—</strong> items</span>
+              <span><strong id="category-count">—</strong> categories</span>
+              <span><strong id="photo-count">—</strong> with photos</span>
+            </p>
           </div>
           <button class="btn btn-brand" id="new-order" type="button" disabled>
             <i class="bi bi-plus-lg" aria-hidden="true"></i><span>New order</span>
@@ -74,32 +74,11 @@
         <div class="visually-hidden" id="announcement" role="status" aria-atomic="true"></div>
 
         <section id="catalog-view" aria-label="Catalog" aria-busy="true">
-          <div class="row g-3 catalog-stats" aria-label="Catalog summary">
-            <div class="col-4">
-              <div class="card stat-card">
-                <span class="stat-icon tone-red"><i class="bi bi-grid" aria-hidden="true"></i></span>
-                <div><p class="text-small stat-label">Menu items</p><p class="stat-number" id="item-count">—</p></div>
-              </div>
-            </div>
-            <div class="col-4">
-              <div class="card stat-card">
-                <span class="stat-icon tone-sage"><i class="bi bi-collection" aria-hidden="true"></i></span>
-                <div><p class="text-small stat-label">Categories</p><p class="stat-number" id="category-count">—</p></div>
-              </div>
-            </div>
-            <div class="col-4">
-              <div class="card stat-card">
-                <span class="stat-icon tone-cream"><i class="bi bi-image" aria-hidden="true"></i></span>
-                <div><p class="text-small stat-label">With photos</p><p class="stat-number" id="photo-count">—</p></div>
-              </div>
-            </div>
-          </div>
-
           <div class="catalog-layout">
             <section class="catalog-items" aria-labelledby="items-heading">
               <div class="section-heading">
                 <div>
-                  <h2 class="section-title" id="items-heading">Items</h2>
+                  <h2 class="subtitle mb-1" id="items-heading">Items</h2>
                   <p class="text-small text-muted-brand mb-0" id="results-count" role="status">Loading menu…</p>
                 </div>
                 <div class="d-flex flex-wrap justify-content-end gap-2">
@@ -126,9 +105,13 @@
                 </select>
               </div>
               <p class="alert alert-success text-small py-2" id="item-added" role="status" hidden></p>
-              <div class="item-grid" id="item-grid"></div>
+              <div class="table-responsive catalog-table-wrap" id="catalog-table-wrap" hidden>
+                <table class="table align-middle mb-0 catalog-table" aria-label="Menu items">
+                  <thead><tr><th scope="col">Item</th><th scope="col" class="catalog-id">ID</th><th scope="col"><span class="visually-hidden">Add to order</span></th></tr></thead>
+                  <tbody id="item-grid"></tbody>
+                </table>
+              </div>
               <div class="card empty-state" id="catalog-empty" hidden>
-                <i class="bi bi-search empty-icon" aria-hidden="true"></i>
                 <h3 class="subtitle">No matching items</h3>
                 <p class="copy text-muted-brand mb-3">Try another search or clear the filters.</p>
                 <button class="btn btn-soft" id="clear-filters" type="button">Clear filters</button>
@@ -142,15 +125,10 @@
 
             <aside class="card order-panel" id="order-panel" aria-labelledby="order-heading">
               <div class="card-header order-header">
-                <span class="order-header-icon tone-red"><i class="bi bi-bag" aria-hidden="true"></i></span>
-                <h2 class="section-title mb-0" id="order-heading" tabindex="-1">Current order</h2>
+                <h2 class="subtitle mb-0" id="order-heading" tabindex="-1">Current order</h2>
               </div>
               <div class="card-body order-body">
-                <div class="empty-state" id="order-empty">
-                  <span class="order-empty-icon"><i class="bi bi-basket2" aria-hidden="true"></i></span>
-                  <h3 class="subtitle">No items yet</h3>
-                  <p class="text-small text-muted-brand mb-0">Add an item from the catalog to start your order.</p>
-                </div>
+                <p class="text-small text-muted-brand mb-0" id="order-empty">Add an item from the catalog to start an order.</p>
                 <ul class="list-group list-group-flush order-lines" id="order-lines" aria-label="Items in this order" hidden></ul>
               </div>
               <div class="card-footer order-footer">
@@ -168,7 +146,6 @@
             <p class="text-small text-muted-brand mb-0" id="orders-count">Loading orders…</p>
           </div>
           <div class="empty-state" id="orders-empty" hidden>
-            <i class="bi bi-receipt empty-icon" aria-hidden="true"></i>
             <h3 class="subtitle">No saved orders yet</h3>
             <p class="copy text-muted-brand mb-0">Orders appear here after you save them from the catalog.</p>
           </div>
@@ -184,24 +161,25 @@
   </div>
 
   <template id="item-template">
-    <article class="card item-card">
-      <button class="item-photo" type="button">
-        <span class="photo-placeholder">
-          <span class="placeholder-icon"><i class="bi bi-image" aria-hidden="true"></i></span>
-          <span class="text-small placeholder-label">Photo pending</span>
-        </span>
-        <img class="product-photo" alt="" loading="lazy" referrerpolicy="no-referrer" hidden>
-        <span class="photo-edit" aria-hidden="true"><i class="bi bi-pencil"></i></span>
-      </button>
-      <div class="card-body item-body">
-        <div class="item-info">
-          <span class="item-category text-small"></span>
-          <h3 class="subtitle item-name"></h3>
-          <p class="item-code text-small"></p>
+    <tr class="item-card">
+      <td>
+        <div class="item-body">
+          <button class="item-photo" type="button">
+            <span class="photo-placeholder"><i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden placeholder-label">Photo pending</span></span>
+            <img class="product-photo" alt="" loading="lazy" referrerpolicy="no-referrer" hidden>
+            <span class="photo-edit" aria-hidden="true"><i class="bi bi-pencil"></i></span>
+          </button>
+          <div class="item-info">
+            <h3 class="subtitle item-name mb-0"></h3>
+            <span class="item-category text-small"></span>
+          </div>
         </div>
-        <button class="btn btn-icon item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
-      </div>
-    </article>
+      </td>
+      <td class="catalog-id"><span class="item-code text-small"></span></td>
+      <td class="catalog-action">
+        <button class="btn btn-soft item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</button>
+      </td>
+    </tr>
   </template>
 
   <div class="modal fade" id="add-item-modal" tabindex="-1" aria-labelledby="add-item-title" aria-hidden="true">
