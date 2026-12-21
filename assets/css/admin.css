@@ -141,6 +141,12 @@
 .orders-view .table th, .orders-view .table td { padding: 11px 16px; white-space: nowrap; }
 .order-status { display: inline-block; border-radius: 20px; padding: 4px 9px; font-weight: 700; }
 .order-delete-button { --bs-btn-color: var(--brand-red-dark); }
+.customer-account { max-width: 720px; }
+.customer-metadata { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; margin-top: 10px; border-bottom: 1px solid var(--line); }
+.customer-metadata > div { min-width: 0; overflow-wrap: anywhere; }
+.redemption-form { margin-top: 14px; }
+.redemption-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 10px; }
+.redemption-confirm { margin-top: 13px; padding: 13px; border: 1px solid var(--line); background: var(--cream-tint); }
 
 @media (max-width: 1399px) {
   .header-inner, .main-content { padding-inline: 25px; }

@@ -3,17 +3,9 @@
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
   const sessionKey = 'barrak-customer-phone';
+  const liveSessionKey = 'barrak-customer-session';
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
-  const maxQuantity = 99;
-  const loyalty = {
-    pointsPerItem: 10,
-    rewards: [
-      { itemId: '57', points: 30 },
-      { itemId: '1', points: 40 },
-      { itemId: '2', points: 60 }
-    ]
-  };
   let workbook;
 
   function callGoogle(method, ...args) {
@@ -24,7 +16,7 @@
 
   function previewState() {
     return {
-      images: {}, orders: [], createdItems: [], customers: {}, customerPointAdjustments: {},
+      images: {}, orders: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
       ...JSON.parse(localStorage.getItem(previewKey))
     };
   }
@@ -61,48 +53,46 @@
 
     await loadWorkbook();
     const state = previewState();
-    return { ...previewCatalog(state), orders: state.orders.slice(0, 100) };
+    return { ...previewCatalog(state), orders: BARRAK.staffQueue(state.orders) };
   }
 
-  function normalizePhone(value) {
-    const digits = value.trim().normalize('NFKC')
-      .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
-      .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
-    if (!/^[+\d\s().-]+$/.test(digits)) return '';
-    const compact = digits.replace(/[\s().-]/g, '');
-    let number = compact;
-    if (compact.startsWith('00')) number = `+${compact.slice(2)}`;
-    else if (compact.startsWith('961') && compact.length >= 10) number = `+${compact}`;
-    else if (!compact.startsWith('+')) number = `+961${compact}`;
-
-    if (number.startsWith('+961')) {
-      const national = number.slice(4).replace(/^0/, '');
-      return /^[1-9]\d{6,7}$/.test(national) ? `+961${national}` : '';
-    }
-    return /^\+[1-9]\d{6,14}$/.test(number) ? number : '';
+  function liveSession() {
+    return JSON.parse(sessionStorage.getItem(liveSessionKey));
   }
 
-  function currentCustomer(state = previewState()) {
+  function currentCustomer(state) {
+    if (bridge) return liveSession()?.profile || null;
     const phone = sessionStorage.getItem(sessionKey);
-    return state.customers[phone] || null;
+    return (state || previewState()).customers[phone] || null;
   }
 
   async function signInCustomer(details) {
+    if (bridge) return callGoogle('sendCustomerCode', details);
     const firstName = details.firstName.trim();
     const lastName = details.lastName.trim();
-    const phone = normalizePhone(details.phone);
+    const phone = BARRAK.requirePhone(details.phone);
     if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60) {
       throw new Error('Enter a first and last name, up to 60 characters each.');
     }
-    if (!phone) throw new Error('Enter a Lebanese phone number or include the country code.');
-
     const profile = { firstName, lastName, phone };
     await updatePreview(state => { state.customers[phone] = profile; });
     sessionStorage.setItem(sessionKey, phone);
     return profile;
   }
 
+  async function verifyCustomer(challenge, code) {
+    const session = await callGoogle('verifyCustomerCode', challenge, code);
+    sessionStorage.setItem(liveSessionKey, JSON.stringify(session));
+    return session.profile;
+  }
+
   function signOutCustomer() {
+    if (bridge) {
+      const token = liveSession()?.token;
+      sessionStorage.removeItem(liveSessionKey);
+      if (token) callGoogle('endCustomerSession', token).catch(() => {});
+      return;
+    }
     sessionStorage.removeItem(sessionKey);
   }
 
@@ -113,8 +103,8 @@
     for (const order of orders) {
       if (order.status === 'Completed' || (order.status === 'Open' && order.kind === 'reward')) {
         balance += orderPoints(order);
-      } else if (order.status === 'Open') {
-        pending += order.pointsEarned;
+      } else if (BARRAK.orderActive(order)) {
+        pending += order.pointsEarned ?? 0;
       }
     }
     return { balance, pending, orders };
@@ -126,11 +116,25 @@
   }
 
   async function loadShop() {
+    if (bridge) return callGoogle('getCustomerDashboard', liveSession()?.token || '');
     await loadWorkbook();
     const state = previewState();
     const customer = currentCustomer(state);
     if (!customer) throw new Error('Sign in to see your menu and points.');
     return { ...previewCatalog(state), ...customerActivity(state, customer.phone) };
+  }
+
+  async function loadActivity() {
+    if (bridge) return callGoogle('getCustomerActivity', liveSession()?.token || '');
+    const state = previewState();
+    const customer = currentCustomer(state);
+    if (!customer) throw new Error('Sign in to continue.');
+    return customerActivity(state, customer.phone);
+  }
+
+  async function listOrders() {
+    if (bridge) return callGoogle('getStaffOrders');
+    return BARRAK.staffQueue(previewState().orders);
   }
 
   async function createItem(request, file) {
@@ -249,85 +253,70 @@
     return readPhotoData(photo);
   }
 
-  async function saveOrder(request) {
-    if (bridge) return callGoogle('saveOrder', request);
-    return savePreviewOrder(request);
+  async function lookupCustomer(value) {
+    if (bridge) return callGoogle('lookupCustomer', value);
+    const phone = BARRAK.requirePhone(value);
+    const state = previewState();
+    return { phone, profile: state.customers[phone] || null, balance: customerActivity(state, phone).balance };
+  }
+
+  async function completeCounterSale(request) {
+    if (bridge) return callGoogle('completeCounterSale', request);
+    return savePreviewOrder(request, 'counter', request.phone ? BARRAK.requirePhone(request.phone) : '');
   }
 
   async function placeCustomerOrder(request) {
-    return savePreviewOrder(request, 'customer');
+    if (bridge) return callGoogle('placeCustomerOrder', liveSession()?.token || '', request);
+    const phone = currentCustomer()?.phone;
+    if (!phone) throw new Error('Sign in before placing an order.');
+    return savePreviewOrder(request, 'customer', phone);
   }
 
-  async function redeemReward(request) {
-    return savePreviewOrder(request, 'reward');
+  async function redeemPoints(request) {
+    if (bridge) return callGoogle('redeemPoints', request);
+    return savePreviewOrder(request, 'reward', BARRAK.requirePhone(request.phone));
   }
 
-  function savePreviewOrder(request, kind) {
-    const phone = kind ? currentCustomer()?.phone : undefined;
-    if (kind && !phone) throw new Error('Sign in before placing an order or claiming a reward.');
+  function savePreviewOrder(request, kind, phone) {
     return updatePreview(state => {
-      const customer = phone ? state.customers[phone] : null;
-      if (kind && !customer) throw new Error('Sign in again to continue.');
+      const customer = state.customers[phone];
+      if (kind === 'customer' && !customer) throw new Error('Sign in again to continue.');
+      if (state.deletedOrders[request.id]) throw new Error('This order has already been deleted.');
       const existing = state.orders.find(order => order.id === request.id);
       if (existing) {
-        if (existing.customerPhone !== phone || existing.kind !== kind) throw new Error('This request has already been used.');
-        return existing;
+        if ((existing.customerPhone || '') !== phone || existing.kind !== kind) throw new Error('This request has already been used.');
+        return kind === 'reward' ? { ...existing, pointsRemaining: customerActivity(state, phone).balance } : existing;
       }
 
-      const items = new Map(previewCatalog(state).items.map(item => [item.id, item]));
-      let selections = request.lines;
-      let pointsSpent = 0;
+      const selections = kind === 'reward' ? [{ itemId: request.itemId, quantity: 1 }] : request.lines;
+      const lines = BARRAK.orderLines(previewCatalog(state).items, selections);
+      const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (kind === 'reward') {
-        const reward = loyalty.rewards.find(entry => entry.itemId === request.itemId);
-        if (!reward || !items.has(reward.itemId)) throw new Error('This reward is currently unavailable.');
-        if (customerActivity(state, phone).balance < reward.points) throw new Error('You need more available points to claim this reward.');
-        selections = [{ itemId: reward.itemId, quantity: 1 }];
-        pointsSpent = reward.points;
+        if (!Number.isSafeInteger(request.points) || request.points < 1) throw new Error('Enter a positive whole number of points.');
+        if (customerActivity(state, phone).balance < request.points) throw new Error('The customer does not have enough available points.');
+        order.pointsSpent = request.points;
+      } else if (phone) {
+        order.pointsEarned = BARRAK.earnedPoints(lines);
       }
-      if (!selections?.length) throw new Error('Add an item before sending your order.');
-      const usedIds = new Set();
-      const lines = selections.map(({ itemId, quantity }) => {
-        const item = items.get(itemId);
-        if (!item) throw new Error('An item is currently unavailable.');
-        if (usedIds.has(itemId) || !Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
-          throw new Error(`Each item needs a quantity between 1 and ${maxQuantity}.`);
-        }
-        usedIds.add(itemId);
-        return { itemId, quantity, name: item.name };
-      });
-      const order = {
-        id: request.id,
-        savedAt: new Date().toISOString(),
-        status: 'Open',
-        lines
-      };
-      if (customer) {
-        order.kind = kind;
+      if (phone) {
         order.customerPhone = phone;
-        order.customerName = `${customer.firstName} ${customer.lastName}`;
+        order.customerName = customer ? `${customer.firstName} ${customer.lastName}`.trim() : '';
+        if (!customer) state.customers[phone] = { phone, firstName: '', lastName: '' };
       }
-      if (kind === 'customer') order.pointsEarned = lines.reduce((total, line) => total + line.quantity, 0) * loyalty.pointsPerItem;
-      if (kind === 'reward') order.pointsSpent = pointsSpent;
       state.orders.unshift(order);
-      return order;
+      return kind === 'reward' ? { ...order, pointsRemaining: customerActivity(state, phone).balance } : order;
     });
   }
 
-  async function completeOrder(orderId) {
-    if (bridge) return callGoogle('completeOrder', orderId);
-    return setPreviewOrderStatus(orderId, 'Completed');
-  }
-
-  async function cancelOrder(orderId) {
-    if (bridge) return callGoogle('cancelOrder', orderId);
-    return setPreviewOrderStatus(orderId, 'Cancelled');
-  }
-
-  function setPreviewOrderStatus(orderId, status) {
+  async function updateOrderStatus(orderId, status) {
+    if (bridge) return callGoogle('updateOrderStatus', orderId, status);
     return updatePreview(state => {
       const order = state.orders.find(entry => entry.id === orderId);
       if (!order) throw new Error('This order could not be found.');
-      if (order.status !== status && order.status !== 'Open') throw new Error(`This order is already ${order.status.toLowerCase()}.`);
+      if (order.status === status) return order;
+      if (!BARRAK.orderActive(order) || (status !== 'Cancelled' && status !== BARRAK.nextStatus(order))) {
+        throw new Error('This order changed. Refresh the order before updating it.');
+      }
       order.status = status;
       return order;
     });
@@ -340,12 +329,13 @@
       const index = state.orders.findIndex(order => order.id === orderId);
       if (index >= 0) {
         const [order] = state.orders.splice(index, 1);
+        state.deletedOrders[orderId] = true;
         if (order.status === 'Completed' && order.customerPhone) {
           const phone = order.customerPhone;
           state.customerPointAdjustments[phone] = (state.customerPointAdjustments[phone] || 0) + orderPoints(order);
         }
       }
-      return state.orders.slice(0, 100);
+      return BARRAK.staffQueue(state.orders);
     });
   }
 
@@ -371,20 +361,22 @@
 
   window.barrakData = {
     source: bridge ? 'Google Sheets' : 'Workbook preview',
-    loyalty,
-    maxQuantity,
+    live: Boolean(bridge),
     currentCustomer,
     signInCustomer,
+    verifyCustomer,
     signOutCustomer,
     load,
     loadShop,
+    loadActivity,
+    listOrders,
     createItem,
     savePhoto,
-    saveOrder,
+    lookupCustomer,
+    completeCounterSale,
     placeCustomerOrder,
-    redeemReward,
-    completeOrder,
-    cancelOrder,
+    redeemPoints,
+    updateOrderStatus,
     deleteOrder,
     onPreviewChange,
     orderCode,

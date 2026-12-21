@@ -1,27 +1,27 @@
-const ORDER_HEADERS = ['OrderID', 'SavedAt', 'Status', 'Items'];
 const ITEM_HEADERS = ['ID', 'ItemName', 'CategoryID', 'CategoryName', 'ItemOnlinePicture'];
 const ITEM_REQUEST_HEADER = 'AdminRequestID';
-const RECENT_ORDER_LIMIT = 100;
-const QUANTITY_LIMIT = 99;
 const PHOTO_MAX_BYTES = 1536 * 1024;
 const PHOTO_FOLDER_PROPERTY = 'ITEM_PHOTO_FOLDER_ID';
 const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 function doGet(event) {
   const path = (event?.pathInfo || '').replace(/\/$/, '');
-  if (path && path !== 'admin') return HtmlService.createHtmlOutput('Page not found.');
-
-  return HtmlService.createHtmlOutputFromFile('Admin')
-    .setTitle('Barrak Admin')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  if (path === 'shop') {
+    return HtmlService.createHtmlOutputFromFile('Shop').setTitle('Barrak Pastry & Coffee Shop')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
+  const result = path ? { ok: false, error: 'Page not found.' } : { ok: true, service: 'Barrak' };
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
 }
 
 function getDashboard() {
+  requireStaff_();
   const book = openBook_();
-  return { ...readCatalog_(book), orders: recentOrders_(ordersSheet_(book)) };
+  return { ...readCatalog_(book), orders: BARRAK.staffQueue(readOrders_(book)) };
 }
 
 function createItem(request) {
+  requireStaff_();
   const requestId = recordId_(request?.requestId);
   const name = text_(request.name);
   const categoryId = text_(request.categoryId);
@@ -84,11 +84,13 @@ function createItem(request) {
 }
 
 function saveItemImage(itemId, imageUrl) {
+  requireStaff_();
   const url = validateImageUrl_(imageUrl);
   return updateItemImage_(itemId, () => url);
 }
 
 function saveItemPhoto(itemId, requestId, upload) {
+  requireStaff_();
   const photo = photoUpload_(upload, recordId_(requestId));
   return updateItemImage_(itemId, () => photo ? storePhoto_(photo) : '');
 }
@@ -106,6 +108,7 @@ function updateItemImage_(itemId, imageReference) {
 }
 
 function getItemPhoto(reference) {
+  requireStaff_();
   const id = photoId_(reference);
   const folderId = PropertiesService.getScriptProperties().getProperty(PHOTO_FOLDER_PROPERTY);
   if (!id || !folderId) throw new Error('Photo unavailable.');
@@ -161,74 +164,11 @@ function storePhoto_(photo) {
   return `photo:${file.getId()}`;
 }
 
-function saveOrder(request) {
-  const id = recordId_(request?.id);
-  if (!Array.isArray(request.lines) || !request.lines.length) throw new Error('Add an item before saving.');
-
-  return withWriteLock_(() => {
-    const book = openBook_();
-    const existingSheet = ordersSheet_(book);
-    const existingRow = orderRow_(existingSheet, id);
-    if (existingRow) return readOrder_(existingSheet.getRange(existingRow, 1, 1, ORDER_HEADERS.length).getValues()[0]);
-
-    const { items } = readCatalog_(book);
-    const byId = new Map(items.map(item => [item.id, item]));
-    const usedIds = new Set();
-    const lines = request.lines.map(line => {
-      const item = byId.get(text_(line?.itemId));
-      if (!item) throw new Error('An item could not be found. Refresh the catalog and update the order.');
-      if (usedIds.has(item.id)) throw new Error('An item appears more than once in the order.');
-      if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > QUANTITY_LIMIT) {
-        throw new Error(`Quantities must be between 1 and ${QUANTITY_LIMIT}.`);
-      }
-      usedIds.add(item.id);
-      return { itemId: item.id, name: item.name, quantity: line.quantity };
-    });
-    const content = JSON.stringify(lines);
-    if (content.length > 50000) throw new Error('This order is too large. Save it as separate orders.');
-
-    const sheet = existingSheet || book.insertSheet('Orders');
-    if (!sheet.getLastRow()) {
-      sheet.getRange(1, 1, 1, ORDER_HEADERS.length).setValues([ORDER_HEADERS]);
-      sheet.setFrozenRows(1);
-    }
-    const savedAt = new Date();
-    const status = 'Open';
-    sheet.appendRow([id, savedAt, status, content]);
-    return { id, savedAt: savedAt.toISOString(), status, lines };
-  });
-}
-
-function completeOrder(orderId) {
-  return setOrderStatus_(orderId, 'Completed');
-}
-
-function cancelOrder(orderId) {
-  return setOrderStatus_(orderId, 'Cancelled');
-}
-
-function deleteOrder(orderId) {
-  const id = recordId_(orderId);
-  return withWriteLock_(() => {
-    const sheet = ordersSheet_(openBook_());
-    const row = orderRow_(sheet, id);
-    if (row) sheet.deleteRow(row);
-    return recentOrders_(sheet);
-  });
-}
-
-function setOrderStatus_(orderId, status) {
-  const id = recordId_(orderId);
-  return withWriteLock_(() => {
-    const sheet = ordersSheet_(openBook_());
-    const row = orderRow_(sheet, id);
-    if (!row) throw new Error('This order could not be found.');
-    const order = readOrder_(sheet.getRange(row, 1, 1, ORDER_HEADERS.length).getValues()[0]);
-    if (order.status === status) return order;
-    if (order.status !== 'Open') throw new Error(`This order is already ${order.status.toLowerCase()}.`);
-    sheet.getRange(row, 3).setValue(status);
-    return { ...order, status };
-  });
+function requireStaff_() {
+  const email = text_(Session.getActiveUser().getEmail()).toLowerCase();
+  const staff = text_(PropertiesService.getScriptProperties().getProperty('STAFF_EMAILS'))
+    .toLowerCase().split(',').map(entry => entry.trim());
+  if (!email || !staff.includes(email)) throw new Error('Sign in to Google with an approved Barrak staff account.');
 }
 
 function openBook_() {
@@ -289,36 +229,6 @@ function readCatalog_(
   const categoryOrder = new Map(Array.from(categories.keys(), (id, index) => [id, index]));
   items.sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId) || a.sort - b.sort);
   return { categories: Array.from(categories.values()), items: items.map(({ sort, ...item }) => item) };
-}
-
-function ordersSheet_(book) {
-  const sheet = book.getSheetByName('Orders');
-  if (sheet?.getLastRow()) {
-    const [headers] = sheet.getRange(1, 1, 1, ORDER_HEADERS.length).getValues();
-    if (!ORDER_HEADERS.every((header, index) => header === headers[index])) {
-      throw new Error('The Orders sheet has unexpected headers. Check the setup guide.');
-    }
-  }
-  return sheet;
-}
-
-function orderRow_(sheet, orderId) {
-  if (!sheet || sheet.getLastRow() <= 1) return null;
-  const cell = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
-    .createTextFinder(orderId).matchEntireCell(true).findNext();
-  return cell ? cell.getRow() : null;
-}
-
-function recentOrders_(sheet) {
-  if (!sheet || sheet.getLastRow() <= 1) return [];
-  const count = Math.min(RECENT_ORDER_LIMIT, sheet.getLastRow() - 1);
-  const start = sheet.getLastRow() - count + 1;
-  return sheet.getRange(start, 1, count, ORDER_HEADERS.length).getValues()
-    .filter(row => row[0]).reverse().map(readOrder_);
-}
-
-function readOrder_([id, savedAt, status, items]) {
-  return { id: String(id), savedAt: new Date(savedAt).toISOString(), status, lines: JSON.parse(items) };
 }
 
 function recordId_(value) {

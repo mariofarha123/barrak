@@ -1,27 +1,34 @@
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const output = new URL('dist/apps-script/', root);
 const input = path => readFile(new URL(path, root), 'utf8');
 
-let html = await input('admin/index.html');
-for (const file of ['theme.css', 'admin.css']) {
-  const css = await input(`assets/css/${file}`);
-  html = html.replace(`<link rel="stylesheet" href="../assets/css/${file}">`, () => `<style>\n${css}</style>`);
+async function bundle(page, prefix, styles, script, pictures) {
+  let html = await input(page);
+  for (const file of ['theme.css', styles]) {
+    const css = await input(`assets/css/${file}`);
+    html = html.replace(`<link rel="stylesheet" href="${prefix}assets/css/${file}">`, () => `<style>\n${css}</style>`);
+  }
+  for (const file of ['workflow.js', 'data.js', script]) {
+    const js = await input(`assets/js/${file}`);
+    html = html.replace(`<script src="${prefix}assets/js/${file}"></script>`, () => `<script>\n${js}</script>`);
+  }
+  for (const file of pictures) {
+    const bytes = await readFile(new URL(`assets/images/${file}`, root));
+    const type = bytes[0] === 0xff ? 'image/jpeg' : 'image/png';
+    html = html.replaceAll(`${prefix}assets/images/${file}`, `data:${type};base64,${bytes.toString('base64')}`);
+  }
+  return html;
 }
-
-for (const file of ['data.js', 'admin.js']) {
-  const js = await input(`assets/js/${file}`);
-  html = html.replace(`<script src="../assets/js/${file}"></script>`, () => `<script>\n${js}</script>`);
-}
-
-const logo = await readFile(new URL('assets/images/barrak-logo.png', root));
-html = html.replace('../assets/images/barrak-logo.png', `data:image/png;base64,${logo.toString('base64')}`);
 
 await mkdir(output, { recursive: true });
+const shop = await bundle('index.html', './', 'shop.css', 'shop.js', ['barrak-logo.png', 'barrak-espresso-basbousa.jpg', 'barrak-knefe-espresso.jpg']);
 await Promise.all([
-  writeFile(new URL('Admin.html', output), html),
-  copyFile(new URL('apps-script/Code.gs', root), new URL('Code.gs', output)),
-  copyFile(new URL('apps-script/appsscript.json', root), new URL('appsscript.json', output))
+  rm(new URL('Admin.html', output), { force: true }),
+  writeFile(new URL('Shop.html', output), shop),
+  copyFile(new URL('assets/js/workflow.js', root), new URL('Workflow.gs', output)),
+  ...['Code.gs', 'Commerce.gs', 'CustomerAuth.gs', 'appsscript.json'].map(file =>
+    copyFile(new URL(`apps-script/${file}`, root), new URL(file, output)))
 ]);
-console.log('Apps Script files are ready in dist/apps-script.');
+console.log('Apps Script storefront and backend are ready in dist/apps-script.');

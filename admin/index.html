@@ -34,6 +34,9 @@
         <button class="nav-link" type="button" data-view="orders">
           <i class="bi bi-receipt" aria-hidden="true"></i> Orders
         </button>
+        <button class="nav-link" type="button" data-view="customers">
+          <i class="bi bi-person" aria-hidden="true"></i> Customers
+        </button>
       </nav>
     </aside>
 
@@ -133,7 +136,13 @@
               </div>
               <div class="card-footer order-footer">
                 <div class="order-summary"><span class="text-small">Total quantity</span><strong id="order-quantity">0</strong></div>
-                <button class="btn btn-brand w-100" id="save-order" type="button" disabled><i class="bi bi-check2" aria-hidden="true"></i><span>Save order</span></button>
+                <label class="form-label" for="counter-phone">Customer phone <span class="fw-normal">(optional)</span></label>
+                <div class="input-group">
+                  <input class="form-control" id="counter-phone" type="tel" autocomplete="off" maxlength="30" placeholder="71 234 567">
+                  <button class="btn btn-soft" id="counter-lookup" type="button">Check</button>
+                </div>
+                <p class="text-small text-muted-brand mt-2 mb-2" id="counter-customer" role="status">Check the phone to award points on this sale.</p>
+                <button class="btn btn-brand w-100" id="save-order" type="button" disabled><i class="bi bi-check2" aria-hidden="true"></i><span>Complete sale</span></button>
                 <p class="text-small order-message" id="order-message" role="status" hidden></p>
               </div>
             </aside>
@@ -147,13 +156,58 @@
           </div>
           <div class="empty-state" id="orders-empty" hidden>
             <h3 class="subtitle">No saved orders yet</h3>
-            <p class="copy text-muted-brand mb-0">Orders appear here after you save them from the catalog.</p>
+            <p class="copy text-muted-brand mb-0">Pickup orders and counter sales appear here.</p>
           </div>
           <div class="table-responsive" id="orders-table" hidden>
             <table class="table align-middle mb-0">
               <thead><tr><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Customer</th><th scope="col">Saved at</th><th scope="col">Quantity</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
               <tbody id="orders-rows"></tbody>
             </table>
+          </div>
+        </section>
+
+        <section class="card customer-account" id="customers-view" aria-labelledby="customers-heading" hidden>
+          <div class="card-header orders-heading">
+            <h2 class="section-title" id="customers-heading">Loyalty lookup</h2>
+            <p class="text-small text-muted-brand mb-0">Find a customer by phone to check their balance or redeem a reward.</p>
+          </div>
+          <div class="card-body">
+            <form id="customer-search">
+              <label class="form-label" for="lookup-phone">Customer phone</label>
+              <div class="input-group">
+                <input class="form-control" id="lookup-phone" type="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
+                <button class="btn btn-soft" type="submit">Look up</button>
+              </div>
+            </form>
+            <p class="text-small order-message" id="customer-feedback" role="status" hidden></p>
+            <div class="customer-metadata" id="customer-metadata" hidden>
+              <div>
+                <h3 class="subtitle" id="customer-name"></h3>
+                <p class="text-small text-muted-brand mb-0" id="customer-number"></p>
+              </div>
+              <div class="text-end">
+                <p class="text-small text-muted-brand mb-0">Available points</p>
+                <strong class="section-title" id="customer-balance"></strong>
+              </div>
+            </div>
+            <form class="redemption-form" id="cashier-redemption" hidden>
+              <div class="redemption-fields">
+                <div>
+                  <label class="form-label" for="reward-item">Reward item</label>
+                  <select class="form-select" id="reward-item" required></select>
+                </div>
+                <div>
+                  <label class="form-label" for="reward-points">Points to spend</label>
+                  <input class="form-control" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
+                </div>
+              </div>
+              <button class="btn btn-brand mt-3" id="review-redemption" type="submit">Review redemption</button>
+              <div class="redemption-confirm" id="redemption-confirm" hidden>
+                <p class="copy mb-2" id="redemption-summary" tabindex="-1"></p>
+                <button class="btn btn-soft" id="edit-redemption" type="button">Go back</button>
+                <button class="btn btn-brand" id="confirm-redemption" type="button">Hand over and redeem</button>
+              </div>
+            </form>
           </div>
         </section>
       </main>
@@ -269,6 +323,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../assets/js/workflow.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
