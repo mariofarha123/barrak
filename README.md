@@ -10,11 +10,11 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
-1. Place a pickup order on the customer site.
-2. In the staff dashboard, go to **Orders**, open the pickup order, and choose **Mark completed**. The pending points become available on the customer site.
+1. Sign in on the customer site with a first name, last name, and phone number. Use the same phone number to return to the same preview account. Lebanese local numbers and their international equivalents use the same account key.
+2. Place a pickup order. In staff **Orders**, open it using the order code or customer details and choose **Mark completed**. The points become available for the phone number attached to the order.
 3. Redeem a reward on the customer site and check its code under **Order & reward activity**. In staff **Orders**, match the code and choose **Mark collected** after handing over the item.
 
-Preview settings are 10 points per item on completed pickup orders, with Espresso for 30 points, Basbousa for 40, and Knefe for 60. These settings live in `assets/js/data.js`. Reward claims immediately deduct points and the store fulfills them using the reference code. The browser preview holds the customer activity and points locally.
+Preview settings are 10 points per item on completed pickup orders, with Espresso for 30 points, Basbousa for 40, and Knefe for 60. These settings live in `assets/js/data.js`. Reward claims immediately deduct points and the store fulfills them using the reference code. The preview stores profiles and activity in the browser and keeps the signed-in profile for the current tab. It uses phone numbers as local identifiers without SMS verification. Previous preview orders without a phone remain visible to staff and are unassigned to customer accounts. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
 
 In staff **Orders**, open an order to cancel it while it is open or delete it permanently. Cancelling a pickup clears pending points. Cancelling an uncollected reward returns the spent points. Deleting an order removes it from both order histories and preserves any completed points transaction.
 
@@ -35,6 +35,21 @@ The deployed admin stores uploads in a private **Barrak Item Photos** folder in 
 Saving an order creates an `Orders` sheet on first use, with the headers `OrderID`, `SavedAt`, `Status`, and `Items` in that order. The dashboard shows the latest 100 saved orders. Cancelling an open order updates its status in Sheets. Deleting an order permanently removes its row from Sheets. Selling prices and payments are outside this version.
 
 See [Google's workbook conversion instructions](https://support.google.com/docs/answer/9331167) and [Apps Script web app deployment guide](https://developers.google.com/apps-script/guides/web).
+
+## Customer backend design for the next phase
+
+**Identity and deployment.** Keep the current staff deployment owner-only during development. For customer access, add SMS verification through Firebase Authentication and have Apps Script validate the resulting ID token with the configured project's Identity Platform account lookup. Use the returned account ID and verified phone to resolve the customer. Require a verified identity and a server-managed staff role for catalog changes, order management, and access to customer records. Apply these checks to every server function before deploying a customer-accessible web app. Keep the Sheets workbook private. [Firebase phone sign-in](https://firebase.google.com/docs/auth/web/phone-auth) · [Identity Platform account lookup](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v1/accounts/lookup) · [Apps Script web apps](https://developers.google.com/apps-script/guides/web)
+
+| Sheet | Records and keys |
+| --- | --- |
+| `Customers` | Internal customer ID, verified identity ID, unique E.164 phone stored as text, first name, last name, and timestamps. The verified phone finds the customer, and internal IDs keep older orders linked if a verified number is changed. |
+| `Merged Items` and `Categories` | Existing catalog and category IDs. The server resolves orders against this catalog. |
+| `Orders` and `OrderLines` | Stable order ID, public pickup code, customer ID, phone and name at order time, kind, status, request ID, timestamps, and item and quantity snapshots. Backfill new columns alongside the existing staff order format before switching writers. |
+| `LoyaltyLedger` | Immutable point credits, reward debits, and refunds with an order ID, customer ID, unique transaction key, timestamp, and actor. Available balance comes from posted entries. An open pickup shows estimated pending points. |
+
+**Order and points flow.** Place orders through a single Apps Script writer. Validate the session, items, and quantities, then save order and line records with a retry-safe request ID. Staff views read the shared queue and refresh while open. Completion writes the points credit once. Claiming a reward checks the balance and records the debit and redemption together. Cancelling an uncollected reward writes one refund. Deleting an order from the operational queue preserves the linked ledger entries. Serialize writes with a script lock and use atomic Sheets batch updates for changes across sheets. [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service) · [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch)
+
+**Release checks.** Test SMS and reCAPTCHA on the intended storefront domain before starting the live rollout. For an Apps Script-hosted storefront, use HTML Service and `google.script.run` for authenticated calls. Verify the flow on a customer phone and separate staff browser, including account isolation, duplicate submissions, simultaneous reward claims, and cancellation or deletion affecting points exactly once. Start live balances from verified records and review any existing orders before linking them to a phone number. [HTML Service calls](https://developers.google.com/apps-script/guides/html/communication)
 
 ## Project layout
 

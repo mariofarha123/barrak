@@ -305,6 +305,7 @@
     byId('order-modal-title').textContent = `Order ${orderCode(order)}`;
     const points = order.kind === 'reward' ? ` · ${number.format(order.pointsSpent)} points redeemed` : '';
     byId('order-meta').textContent = `${date.format(new Date(order.savedAt))} · ${orderType(order)} · ${orderStatus(order)}${points}`;
+    message('order-customer', order.customerPhone ? `${order.customerName} · ${order.customerPhone}` : '');
     byId('order-detail-lines').replaceChildren(...order.lines.map(line => {
       const row = make('li', 'list-group-item d-flex justify-content-between gap-3');
       row.append(make('span', '', line.name), make('strong', '', `×${line.quantity}`));
@@ -324,6 +325,8 @@
       const cell = make('th', '', orderCode(order));
       cell.scope = 'row';
       const statusCell = make('td');
+      const customerCell = make('td', '', order.customerName || '—');
+      if (order.customerPhone) customerCell.append(make('span', 'd-block text-small text-muted-brand', order.customerPhone));
       const tone = order.status === 'Completed' ? 'tone-sage' : order.status === 'Cancelled' ? 'tone-cream' : 'tone-red';
       statusCell.append(make('span', `order-status text-small ${tone}`, orderStatus(order)));
       const actionCell = make('td', 'text-end');
@@ -333,7 +336,7 @@
       view.setAttribute('aria-label', `View order ${orderCode(order)}`);
       view.addEventListener('click', () => openOrder(order, view));
       actionCell.append(view);
-      row.append(cell, make('td', '', orderType(order)), make('td', '', date.format(new Date(order.savedAt))),
+      row.append(cell, make('td', '', orderType(order)), customerCell, make('td', '', date.format(new Date(order.savedAt))),
         make('td', '', number.format(totalQuantity(order.lines))), statusCell, actionCell);
       return row;
     });

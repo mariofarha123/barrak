@@ -14,29 +14,64 @@
   <link rel="stylesheet" href="./assets/css/shop.css">
 </head>
 <body>
-  <a class="visually-hidden-focusable shop-skip" href="#shop-content">Skip to content</a>
+  <a class="visually-hidden-focusable shop-skip" id="shop-skip-link" href="#sign-in-content">Skip to content</a>
   <header class="shop-header">
     <nav class="navbar shop-shell shop-navbar" aria-label="Shop navigation">
       <a class="shop-brand" href="./" aria-label="Barrak home">
         <span class="shop-logo"><img src="./assets/images/barrak-logo.png" alt=""></span>
         <span><span class="shop-brand-name">Barrak</span><span class="shop-brand-caption text-small">Pastry &amp; Coffee Shop</span></span>
       </a>
-      <div class="nav shop-nav">
+      <div class="nav shop-nav" id="shop-navigation" hidden>
         <a class="nav-link" href="#menu">Menu</a>
         <a class="nav-link" href="#rewards">Rewards</a>
         <a class="nav-link" href="#activity">Activity</a>
       </div>
-      <button class="btn btn-soft shop-cart-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#shop-cart" aria-controls="shop-cart">
-        <i class="bi bi-bag" aria-hidden="true"></i> Order <span class="cart-count" id="cart-count">0</span>
-      </button>
+      <div class="shop-account" id="shop-account" hidden>
+        <button class="btn btn-soft shop-cart-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#shop-cart" aria-controls="shop-cart">
+          <i class="bi bi-bag" aria-hidden="true"></i> Order <span class="cart-count" id="cart-count">0</span>
+        </button>
+        <button class="btn shop-sign-out" id="sign-out" type="button">Sign out</button>
+      </div>
     </nav>
   </header>
 
-  <main class="shop-shell" id="shop-content">
+  <main class="shop-shell sign-in-shell" id="sign-in-content">
+    <div class="sign-in-layout">
+      <section class="sign-in-intro" aria-labelledby="sign-in-intro-title">
+        <p class="text-small sign-in-location"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar, Lebanon</p>
+        <h1 class="page-title" id="sign-in-intro-title">Order ahead.<br> Earn rewards.</h1>
+        <p class="copy mb-0">Browse Barrak’s menu, order for pickup, and use your points for a treat in store.</p>
+      </section>
+      <section class="sign-in-panel" aria-labelledby="sign-in-title">
+        <h2 class="section-title" id="sign-in-title">Sign in to Barrak</h2>
+        <p class="copy text-muted-brand">Use the same phone number each time to find your points and orders.</p>
+        <form id="sign-in-form">
+          <div class="sign-in-names">
+            <div>
+              <label class="form-label" for="first-name">First name</label>
+              <input class="form-control" id="first-name" type="text" autocomplete="given-name" maxlength="60" required>
+            </div>
+            <div>
+              <label class="form-label" for="last-name">Last name</label>
+              <input class="form-control" id="last-name" type="text" autocomplete="family-name" maxlength="60" required>
+            </div>
+          </div>
+          <label class="form-label" for="customer-phone">Phone number</label>
+          <input class="form-control" id="customer-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="30" placeholder="+961 71 234 567" aria-describedby="phone-help" required>
+          <p class="text-small text-muted-brand mt-2 mb-0" id="phone-help">Use a Lebanese number or include your country code.</p>
+          <p class="text-small shop-form-error mt-2 mb-0" id="sign-in-error" role="alert" hidden></p>
+          <button class="btn btn-brand w-100 mt-3" id="submit-sign-in" type="submit" disabled>Continue</button>
+        </form>
+        <p class="text-small text-muted-brand mt-3 mb-0">Preview sign-in, orders, and points are saved in this browser.</p>
+      </section>
+    </div>
+  </main>
+
+  <main class="shop-shell" id="shop-content" hidden>
     <section class="shop-hero" aria-labelledby="shop-title">
       <div class="hero-content">
         <p class="text-small hero-location"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar, Lebanon</p>
-        <h1 class="page-title" id="shop-title">The World of Taste</h1>
+        <h1 class="page-title" id="shop-title" tabindex="-1">The World of Taste</h1>
         <p class="copy text-muted-brand">Cakes, pastries, and specialty coffee. Order for pickup and earn points toward an in-store treat.</p>
         <div class="hero-actions">
           <a class="btn btn-brand" href="#menu">Explore the menu</a>
@@ -44,6 +79,7 @@
         </div>
       </div>
       <div class="card points-card">
+        <p class="text-small points-customer" id="points-customer"></p>
         <div class="points-heading"><i class="bi bi-stars" aria-hidden="true"></i><span class="text-small">Available points</span></div>
         <p class="points-number" id="points-balance">—</p>
         <p class="points-pending text-small" id="points-pending" hidden></p>
@@ -104,7 +140,7 @@
     </section>
   </main>
 
-  <footer class="shop-footer">
+  <footer class="shop-footer" id="shop-footer" hidden>
     <div class="shop-shell footer-inner">
       <span class="text-small">Barrak Pastry &amp; Coffee Shop</span>
       <span class="text-small text-muted-brand">Preview orders and points are saved in this browser.</span>
@@ -143,6 +179,7 @@
     <div class="shop-cart-footer">
       <p class="cart-summary"><span class="text-small">Points after completion</span><strong id="cart-points">0</strong></p>
       <button class="btn btn-brand w-100" id="submit-shop-order" type="button" disabled>Place pickup order</button>
+      <p class="text-small mt-2 mb-0" id="cart-pickup-customer"></p>
       <p class="text-small text-muted-brand mt-2 mb-0">Pick up and pay in store.</p>
       <p class="text-small shop-form-error mt-2 mb-0" id="cart-error" role="alert" hidden></p>
     </div>

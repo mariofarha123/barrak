@@ -9,6 +9,7 @@
   const pageSize = 8;
   const maxQuantity = data.maxQuantity;
   const cart = new Map();
+  let customer = null;
   let catalog = new Map();
   let balance = 0;
   let page = 1;
@@ -20,6 +21,8 @@
 
   const search = byId('shop-search');
   const category = byId('shop-category');
+  const signInForm = byId('sign-in-form');
+  const signInButton = byId('submit-sign-in');
   const cartElement = byId('shop-cart');
   const cartDrawer = bootstrap.Offcanvas.getOrCreateInstance(cartElement);
   const redeemElement = byId('redeem-dialog');
@@ -48,6 +51,69 @@
 
   function announce(text) {
     byId('shop-announcement').textContent = text;
+  }
+
+  function showCustomerView(profile) {
+    customer = profile;
+    byId('sign-in-content').hidden = Boolean(profile);
+    for (const id of ['shop-content', 'shop-navigation', 'shop-account', 'shop-footer']) {
+      byId(id).hidden = !profile;
+    }
+    byId('shop-skip-link').href = profile ? '#shop-content' : '#sign-in-content';
+    if (profile) {
+      byId('points-customer').textContent = `Welcome, ${profile.firstName}.`;
+      byId('cart-pickup-customer').textContent = `Pickup for ${profile.firstName} ${profile.lastName}`;
+      load();
+    }
+  }
+
+  async function signIn(event) {
+    event.preventDefault();
+    if (signInButton.disabled) return;
+    signInButton.disabled = true;
+    signInButton.textContent = 'Signing in…';
+    message('sign-in-error');
+    try {
+      const profile = await data.signInCustomer({
+        firstName: byId('first-name').value,
+        lastName: byId('last-name').value,
+        phone: byId('customer-phone').value
+      });
+      signInForm.reset();
+      showCustomerView(profile);
+      byId('shop-title').focus();
+    } catch (error) {
+      message('sign-in-error', error.message || 'Sign-in could not be completed.');
+    } finally {
+      signInButton.disabled = false;
+      signInButton.textContent = 'Continue';
+    }
+  }
+
+  function signOut() {
+    data.signOutCustomer();
+    cart.clear();
+    catalog.clear();
+    balance = 0;
+    page = 1;
+    search.value = '';
+    category.value = '';
+    search.disabled = true;
+    category.disabled = true;
+    rewardRequest = undefined;
+    orderRequestId = undefined;
+    renderCart();
+    for (const id of ['shop-menu', 'rewards-grid', 'shop-activity']) byId(id).replaceChildren();
+    for (const id of ['shop-menu-empty', 'shop-pagination', 'shop-activity-empty']) byId(id).hidden = true;
+    for (const id of ['shop-error', 'cart-error', 'redeem-error', 'points-pending']) message(id);
+    for (const id of ['points-customer', 'cart-pickup-customer', 'confirmation-code', 'confirmation-copy', 'shop-announcement']) {
+      byId(id).textContent = '';
+    }
+    byId('points-balance').textContent = '—';
+    byId('shop-results').textContent = 'Loading menu…';
+    showCustomerView(null);
+    history.replaceState(null, '', location.pathname + location.search);
+    byId('first-name').focus();
   }
 
   function itemStyle(item) {
@@ -210,8 +276,11 @@
   }
 
   async function load() {
+    const profile = customer;
+    if (!profile) return;
     try {
       const snapshot = await data.loadShop();
+      if (customer !== profile) return;
       const wasFiltered = category.value;
       catalog = new Map(snapshot.items.map(item => [item.id, item]));
       balance = snapshot.balance;
@@ -232,6 +301,7 @@
       renderActivity(snapshot.orders);
       renderCart();
     } catch (error) {
+      if (customer !== profile) return;
       message('shop-error', error.message || 'The menu could not be loaded. Reload the page to try again.');
       if (search.disabled) byId('shop-results').textContent = 'Menu unavailable';
     }
@@ -297,6 +367,8 @@
   for (const [control, event] of [[search, 'input'], [category, 'change']]) {
     control.addEventListener(event, () => { page = 1; renderMenu(); });
   }
+  signInForm.addEventListener('submit', signIn);
+  byId('sign-out').addEventListener('click', signOut);
   for (const [id, delta] of [['shop-previous', -1], ['shop-next', 1]]) {
     byId(id).addEventListener('click', () => {
       page += delta;
@@ -322,5 +394,10 @@
   byId('activity-title').tabIndex = -1;
   byId('points-rule').textContent = `Earn ${pointsPerItem} points per item on completed orders.`;
   data.onPreviewChange(load);
-  load();
+  signInButton.disabled = false;
+  try {
+    showCustomerView(data.currentCustomer());
+  } catch {
+    message('sign-in-error', 'Customer sign-in needs browser storage. Check your browser settings and reload.');
+  }
 })();

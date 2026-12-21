@@ -2,6 +2,7 @@
   const bridge = window.google?.script?.run;
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
+  const sessionKey = 'barrak-customer-phone';
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   const maxQuantity = 99;
@@ -22,7 +23,10 @@
   }
 
   function previewState() {
-    return { images: {}, orders: [], createdItems: [], deletedOrderPoints: 0, ...JSON.parse(localStorage.getItem(previewKey)) };
+    return {
+      images: {}, orders: [], createdItems: [], customers: {}, customerPointAdjustments: {},
+      ...JSON.parse(localStorage.getItem(previewKey))
+    };
   }
 
   function updatePreview(update) {
@@ -60,9 +64,51 @@
     return { ...previewCatalog(state), orders: state.orders.slice(0, 100) };
   }
 
-  function customerActivity(state) {
-    const orders = state.orders.filter(order => order.kind === 'customer' || order.kind === 'reward');
-    let balance = state.deletedOrderPoints;
+  function normalizePhone(value) {
+    const digits = value.trim().normalize('NFKC')
+      .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
+      .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+    if (!/^[+\d\s().-]+$/.test(digits)) return '';
+    const compact = digits.replace(/[\s().-]/g, '');
+    let number = compact;
+    if (compact.startsWith('00')) number = `+${compact.slice(2)}`;
+    else if (compact.startsWith('961') && compact.length >= 10) number = `+${compact}`;
+    else if (!compact.startsWith('+')) number = `+961${compact}`;
+
+    if (number.startsWith('+961')) {
+      const national = number.slice(4).replace(/^0/, '');
+      return /^[1-9]\d{6,7}$/.test(national) ? `+961${national}` : '';
+    }
+    return /^\+[1-9]\d{6,14}$/.test(number) ? number : '';
+  }
+
+  function currentCustomer(state = previewState()) {
+    const phone = sessionStorage.getItem(sessionKey);
+    return state.customers[phone] || null;
+  }
+
+  async function signInCustomer(details) {
+    const firstName = details.firstName.trim();
+    const lastName = details.lastName.trim();
+    const phone = normalizePhone(details.phone);
+    if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60) {
+      throw new Error('Enter a first and last name, up to 60 characters each.');
+    }
+    if (!phone) throw new Error('Enter a Lebanese phone number or include the country code.');
+
+    const profile = { firstName, lastName, phone };
+    await updatePreview(state => { state.customers[phone] = profile; });
+    sessionStorage.setItem(sessionKey, phone);
+    return profile;
+  }
+
+  function signOutCustomer() {
+    sessionStorage.removeItem(sessionKey);
+  }
+
+  function customerActivity(state, phone) {
+    const orders = state.orders.filter(order => order.customerPhone === phone);
+    let balance = state.customerPointAdjustments[phone] || 0;
     let pending = 0;
     for (const order of orders) {
       if (order.status === 'Completed' || (order.status === 'Open' && order.kind === 'reward')) {
@@ -82,7 +128,9 @@
   async function loadShop() {
     await loadWorkbook();
     const state = previewState();
-    return { ...previewCatalog(state), ...customerActivity(state) };
+    const customer = currentCustomer(state);
+    if (!customer) throw new Error('Sign in to see your menu and points.');
+    return { ...previewCatalog(state), ...customerActivity(state, customer.phone) };
   }
 
   async function createItem(request, file) {
@@ -215,9 +263,16 @@
   }
 
   function savePreviewOrder(request, kind) {
+    const phone = kind ? currentCustomer()?.phone : undefined;
+    if (kind && !phone) throw new Error('Sign in before placing an order or claiming a reward.');
     return updatePreview(state => {
+      const customer = phone ? state.customers[phone] : null;
+      if (kind && !customer) throw new Error('Sign in again to continue.');
       const existing = state.orders.find(order => order.id === request.id);
-      if (existing) return existing;
+      if (existing) {
+        if (existing.customerPhone !== phone || existing.kind !== kind) throw new Error('This request has already been used.');
+        return existing;
+      }
 
       const items = new Map(previewCatalog(state).items.map(item => [item.id, item]));
       let selections = request.lines;
@@ -225,7 +280,7 @@
       if (kind === 'reward') {
         const reward = loyalty.rewards.find(entry => entry.itemId === request.itemId);
         if (!reward || !items.has(reward.itemId)) throw new Error('This reward is currently unavailable.');
-        if (customerActivity(state).balance < reward.points) throw new Error('You need more available points to claim this reward.');
+        if (customerActivity(state, phone).balance < reward.points) throw new Error('You need more available points to claim this reward.');
         selections = [{ itemId: reward.itemId, quantity: 1 }];
         pointsSpent = reward.points;
       }
@@ -246,7 +301,11 @@
         status: 'Open',
         lines
       };
-      if (kind) order.kind = kind;
+      if (customer) {
+        order.kind = kind;
+        order.customerPhone = phone;
+        order.customerName = `${customer.firstName} ${customer.lastName}`;
+      }
       if (kind === 'customer') order.pointsEarned = lines.reduce((total, line) => total + line.quantity, 0) * loyalty.pointsPerItem;
       if (kind === 'reward') order.pointsSpent = pointsSpent;
       state.orders.unshift(order);
@@ -281,7 +340,10 @@
       const index = state.orders.findIndex(order => order.id === orderId);
       if (index >= 0) {
         const [order] = state.orders.splice(index, 1);
-        if (order.status === 'Completed') state.deletedOrderPoints += orderPoints(order);
+        if (order.status === 'Completed' && order.customerPhone) {
+          const phone = order.customerPhone;
+          state.customerPointAdjustments[phone] = (state.customerPointAdjustments[phone] || 0) + orderPoints(order);
+        }
       }
       return state.orders.slice(0, 100);
     });
@@ -311,6 +373,9 @@
     source: bridge ? 'Google Sheets' : 'Workbook preview',
     loyalty,
     maxQuantity,
+    currentCustomer,
+    signInCustomer,
+    signOutCustomer,
     load,
     loadShop,
     createItem,
