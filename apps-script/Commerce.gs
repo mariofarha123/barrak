@@ -1,6 +1,7 @@
 const ORDER_HEADERS = ['OrderID', 'SavedAt', 'Status', 'Items', 'Kind', 'Phone', 'CustomerName', 'PointsEarned', 'PointsSpent', 'UpdatedAt'];
 const CUSTOMER_HEADERS = ['Phone', 'FirstName', 'LastName', 'VerifiedAt'];
 const LEDGER_HEADERS = ['EventID', 'Phone', 'OrderID', 'PointsDelta', 'Reason', 'RecordedAt'];
+const REDEMPTION_REASON = 'redemption';
 
 function getStaffOrders() {
   requireStaff_();
@@ -13,7 +14,7 @@ function getCustomerDashboard(token) {
   const { categories, items } = readCatalog_(book);
   return {
     categories,
-    items: items.map(({ imageUrl, ...item }) => item),
+    items,
     ...withWriteLock_(() => customerActivity_(book, phone))
   };
 }
@@ -29,7 +30,7 @@ function lookupCustomer(value) {
   return withWriteLock_(() => {
     const book = openBook_();
     const match = findCustomer_(book, phone);
-    return { phone, profile: match?.profile || null, balance: pointBalance_(book, phone) };
+    return { phone, profile: match?.profile || null, ...customerActivity_(book, phone) };
   });
 }
 
@@ -43,14 +44,68 @@ function completeCounterSale(request) {
   return writeOrder_(request, 'counter', phone, 'Completed');
 }
 
+function creditCounterSale(orderId, value) {
+  requireStaff_();
+  const id = recordId_(orderId);
+  const phone = BARRAK.requirePhone(value);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const order = readOrders_(book).find(entry => entry.id === id);
+    const linked = BARRAK.linkCounterSale(order, phone);
+    if (linked === order) return order;
+    if (ledgerRows_(book).some(row => row[0] === `credit:${id}`)) {
+      throw new Error('This sale already has points credited to a phone number.');
+    }
+    const customer = findCustomer_(book, phone);
+    linked.customerName = customer ? `${customer.profile.firstName} ${customer.profile.lastName}`.trim() : '';
+    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const writes = [
+      setCells_(sheet, order.row, 5, [phone, linked.customerName, linked.pointsEarned]),
+      setCells_(sheet, order.row, 9, [linked.updatedAt]),
+      pointEntry_(book, linked, linked.pointsEarned, 'credit')
+    ];
+    if (!customer) writes.push(appendCells_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true), [phone, '', '', '']));
+    applyCommerceWrites_(book, writes);
+    return linked;
+  });
+}
+
 function redeemPoints(request) {
   requireStaff_();
-  return writeOrder_(request, 'reward', BARRAK.requirePhone(request?.phone), 'Completed');
+  const id = recordId_(request?.id);
+  const phone = BARRAK.requirePhone(request?.phone);
+  const points = BARRAK.requirePointsAmount(request?.points);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const ledger = ledgerRows_(book);
+    const balance = pointBalance_(ledger.filter(row => row[1] === phone));
+    const events = ledger.filter(row => row[2] === id);
+    const existing = events.find(row => row[0] === `${REDEMPTION_REASON}:${id}` || row[0] === `redeem:${id}`);
+    if (existing) {
+      const receipt = redemptionRecord_(existing);
+      if (receipt.customerPhone !== phone || receipt.pointsSpent !== points) {
+        throw new Error('This request has already been used.');
+      }
+      if (events.some(row => row[0] === `refund:${id}`)) throw new Error('This redemption was already refunded.');
+      return { ...receipt, pointsRemaining: balance };
+    }
+    const orders = commerceTable_(book, 'Orders', ORDER_HEADERS, false);
+    if (events.length || commerceRows_(orders, ORDER_HEADERS).some(row => text_(row[0]) === id)) {
+      throw new Error('This request has already been used.');
+    }
+    if (!findCustomer_(book, phone) || points > balance) {
+      throw new Error('The customer does not have enough available points.');
+    }
+
+    const receipt = { id, customerPhone: phone, pointsSpent: points, savedAt: new Date().toISOString() };
+    applyCommerceWrites_(book, [pointEntry_(book, receipt, -points, REDEMPTION_REASON, receipt.savedAt)]);
+    return { ...receipt, pointsRemaining: balance - points };
+  });
 }
 
 function saveOrder(request) {
   requireStaff_();
-  return writeOrder_(request, 'counter', '', 'Open');
+  return writeOrder_(request, 'counter', BARRAK.requirePhone(request?.phone), 'Open');
 }
 
 function completeOrder(orderId) {
@@ -61,7 +116,26 @@ function cancelOrder(orderId) {
   return updateOrderStatus(orderId, 'Cancelled');
 }
 
-function updateOrderStatus(orderId, status) {
+function editPickupOrder(orderId, request) {
+  requireStaff_();
+  const id = recordId_(orderId);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const order = readOrders_(book).find(entry => entry.id === id);
+    const edited = BARRAK.revisePickupOrder(order, readCatalog_(book).items, request);
+    if (edited === order) return order;
+    const contents = orderContents_(edited.lines);
+    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    applyCommerceWrites_(book, [
+      setCells_(sheet, order.row, 2, [edited.status, contents]),
+      setCells_(sheet, order.row, 7, [edited.pointsEarned]),
+      setCells_(sheet, order.row, 9, [edited.updatedAt])
+    ]);
+    return edited;
+  });
+}
+
+function updateOrderStatus(orderId, status, expectedRevision) {
   requireStaff_();
   const id = recordId_(orderId);
   return withWriteLock_(() => {
@@ -69,11 +143,12 @@ function updateOrderStatus(orderId, status) {
     const order = readOrders_(book).find(entry => entry.id === id);
     if (!order) throw new Error('This order could not be found.');
     if (order.status === status) return order;
+    if (expectedRevision !== undefined) BARRAK.checkOrderRevision(order, expectedRevision);
     if (!BARRAK.orderActive(order) || (status !== 'Cancelled' && status !== BARRAK.nextStatus(order))) {
       throw new Error('This order changed. Refresh the order before updating it.');
     }
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
-    const updated = { ...order, status, updatedAt: new Date().toISOString() };
+    const updated = { ...order, status, updatedAt: BARRAK.nextOrderUpdate(order) };
     const writes = [
       setCells_(sheet, order.row, 2, [status]),
       setCells_(sheet, order.row, 9, [updated.updatedAt])
@@ -112,42 +187,54 @@ function writeOrder_(request, kind, phone, status) {
     const book = openBook_();
     const existing = readOrders_(book).find(order => order.id === id);
     if (existing) {
-      if (existing.kind !== kind || existing.customerPhone !== phone) throw new Error('This request has already been used.');
-      return kind === 'reward' ? { ...existing, pointsRemaining: pointBalance_(book, phone) } : existing;
+      const anonymousCounterRetry = kind === 'counter' && !phone;
+      if (existing.kind !== kind || (!anonymousCounterRetry && existing.customerPhone !== phone)) {
+        throw new Error('This request has already been used.');
+      }
+      return existing;
     }
     if (ledgerRows_(book).some(row => row[2] === id)) throw new Error('This order has already been processed.');
     const customer = phone ? findCustomer_(book, phone) : null;
     if (kind === 'customer' && !customer?.profile.verified) throw new Error('Your session expired. Sign in again.');
 
     const { items } = readCatalog_(book);
-    const lines = BARRAK.orderLines(items, kind === 'reward' ? [{ itemId: request.itemId, quantity: 1 }] : request.lines);
-    const contents = JSON.stringify(lines);
-    if (contents.length > 50000) throw new Error('Split this order into smaller orders.');
-    const pointsEarned = kind !== 'reward' && phone ? BARRAK.earnedPoints(lines) : 0;
-    const pointsSpent = kind === 'reward' ? request.points : 0;
-    let pointsRemaining;
-    if (kind === 'reward') {
-      if (!Number.isSafeInteger(pointsSpent) || pointsSpent < 1) throw new Error('Enter a positive whole number of points.');
-      pointsRemaining = pointBalance_(book, phone) - pointsSpent;
-      if (!customer || pointsRemaining < 0) throw new Error('The customer does not have enough available points.');
-    }
+    const lines = BARRAK.orderLines(items, request.lines);
+    const contents = orderContents_(lines);
+    const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
     const customerName = customer ? `${customer.profile.firstName} ${customer.profile.lastName}`.trim() : '';
     const savedAt = new Date().toISOString();
-    const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent, updatedAt: savedAt };
+    const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent: 0, updatedAt: savedAt };
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
-    const writes = [appendCells_(sheet, [id, savedAt, status, contents, kind, phone, customerName, pointsEarned, pointsSpent, savedAt])];
+    const writes = [appendCells_(sheet, [id, savedAt, status, contents, kind, phone, customerName, pointsEarned, 0, savedAt])];
     if (phone && !customer) writes.push(appendCells_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true), [phone, '', '', '']));
     if (status === 'Completed' && pointsEarned) writes.push(pointEntry_(book, order, pointsEarned, 'credit'));
-    if (pointsSpent) writes.push(pointEntry_(book, order, -pointsSpent, 'redeem'));
     applyCommerceWrites_(book, writes);
-    return kind === 'reward' ? { ...order, pointsRemaining } : order;
+    return order;
   });
+}
+
+function orderContents_(lines) {
+  const contents = JSON.stringify(lines);
+  if (contents.length > 50000) throw new Error('Split this order into smaller orders.');
+  return contents;
 }
 
 function customerActivity_(book, phone) {
   const orders = readOrders_(book).filter(order => order.customerPhone === phone);
   const pending = orders.filter(BARRAK.orderActive).reduce((total, order) => total + order.pointsEarned, 0);
-  return { balance: pointBalance_(book, phone), pending, orders: orders.slice(0, 100) };
+  return { ...loyaltySnapshot_(book, phone), pending, orders };
+}
+
+function loyaltySnapshot_(book, phone) {
+  const ledger = ledgerRows_(book).filter(row => row[1] === phone);
+  const redemptions = ledger.filter(row => row[4] === REDEMPTION_REASON).slice(-20).reverse().map(redemptionRecord_);
+  return { balance: pointBalance_(ledger), redemptions };
+}
+
+function redemptionRecord_(row) {
+  const time = new Date(row[5]);
+  const savedAt = Number.isNaN(time.getTime()) ? '' : time.toISOString();
+  return { id: text_(row[2]), customerPhone: text_(row[1]), pointsSpent: -Number(row[3]), savedAt };
 }
 
 function addRefund_(book, order, writes) {
@@ -157,15 +244,14 @@ function addRefund_(book, order, writes) {
   }
 }
 
-function pointEntry_(book, order, delta, reason) {
+function pointEntry_(book, order, delta, reason, recordedAt = new Date().toISOString()) {
   const ledger = commerceTable_(book, 'LoyaltyLedger', LEDGER_HEADERS, true);
-  return appendCells_(ledger, [`${reason}:${order.id}`, order.customerPhone, order.id, delta, reason, new Date().toISOString()]);
+  return appendCells_(ledger, [`${reason}:${order.id}`, order.customerPhone, order.id, delta, reason, recordedAt]);
 }
 
-function pointBalance_(book, phone) {
+function pointBalance_(ledger) {
   let balance = 0;
-  for (const row of ledgerRows_(book)) {
-    if (row[1] !== phone) continue;
+  for (const row of ledger) {
     const points = Number(row[3]);
     if (!Number.isSafeInteger(points) || !Number.isSafeInteger(balance + points)) {
       throw new Error('The points ledger has an invalid entry.');

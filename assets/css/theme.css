@@ -62,9 +62,51 @@
 .copy { font-size: var(--size-copy); line-height: 1.5; }
 .text-small, .form-label { font-size: var(--size-small); line-height: 1.4; }
 .text-muted-brand { color: var(--muted); }
+.item-price { color: var(--brand-red-dark); font-variant-numeric: tabular-nums; }
 .tone-red { color: var(--brand-red); background: var(--red-tint); }
 .tone-sage { color: var(--brand-sage-dark); background: var(--sage-tint); }
 .tone-cream { color: var(--brand-red-dark); background: var(--cream-tint); }
+
+.filter-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 3px 2px 9px;
+  scrollbar-width: thin;
+}
+.filter-tabs .nav-link {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--size-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.filter-tabs .nav-link:hover { background: var(--cream-tint); }
+.filter-tabs .nav-link.active {
+  border-color: var(--brand-sage-dark);
+  background: var(--brand-sage-dark);
+  color: var(--surface);
+}
+.product-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: var(--cream-tint);
+  color: var(--brand-sage-dark);
+}
+.photo-placeholder { font-size: 27px; opacity: .65; }
+.product-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.product-photo.is-loaded { opacity: 1; }
 
 .card {
   --bs-card-bg: var(--surface);
@@ -127,6 +169,18 @@
 }
 
 .form-control::placeholder { color: var(--muted); }
+.phone-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 10px;
+}
+.phone-fields .form-select { text-overflow: ellipsis; }
+.phone-prefix {
+  background: var(--cream-tint);
+  border-color: var(--line);
+  color: var(--ink);
+  font-size: var(--size-small);
+}
 .form-control:focus, .form-select:focus {
   border-color: var(--brand-sage);
   background-color: var(--surface);

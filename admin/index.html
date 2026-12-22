@@ -13,6 +13,17 @@
   <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
 <body>
+  <main class="staff-sign-in card" id="staff-sign-in" hidden>
+    <div class="card-body">
+      <h1 class="section-title">Barrak staff sign-in</h1>
+      <form id="staff-sign-in-form">
+        <label class="form-label mt-2" for="staff-access-code">Staff access code</label>
+        <input class="form-control" id="staff-access-code" type="password" autocomplete="current-password" maxlength="256" required>
+        <p class="text-small order-message" id="staff-sign-in-error" role="alert" hidden></p>
+        <button class="btn btn-brand w-100 mt-3" type="submit">Sign in</button>
+      </form>
+    </div>
+  </main>
   <a class="visually-hidden-focusable skip-link" href="#main-content">Skip to content</a>
 
   <div class="admin-layout">
@@ -51,6 +62,7 @@
           </div>
           <div class="d-flex align-items-center gap-2">
             <span class="source-label text-small" id="source-label"><i class="bi bi-database" aria-hidden="true"></i><span id="source-name">Loading data</span></span>
+            <button class="btn btn-soft" id="staff-sign-out" type="button" hidden>Sign out</button>
             <button class="btn btn-icon" id="refresh" type="button" aria-label="Refresh data" title="Refresh data">
               <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
             </button>
@@ -99,21 +111,15 @@
                   <label class="visually-hidden" for="search">Search items by name or ID</label>
                   <input class="form-control" id="search" type="search" placeholder="Search by name or ID" autocomplete="off" disabled>
                 </div>
-                <label class="visually-hidden" for="category">Category</label>
-                <select class="form-select" id="category" disabled><option value="">All categories</option></select>
                 <label class="visually-hidden" for="sort">Sort items</label>
                 <select class="form-select" id="sort" disabled>
                   <option value="menu">Menu order</option>
                   <option value="name">Name A–Z</option>
                 </select>
               </div>
+              <nav class="nav filter-tabs" id="category" aria-label="Catalog categories"></nav>
               <p class="alert alert-success text-small py-2" id="item-added" role="status" hidden></p>
-              <div class="table-responsive catalog-table-wrap" id="catalog-table-wrap" hidden>
-                <table class="table align-middle mb-0 catalog-table" aria-label="Menu items">
-                  <thead><tr><th scope="col">Item</th><th scope="col" class="catalog-id">ID</th><th scope="col"><span class="visually-hidden">Add to order</span></th></tr></thead>
-                  <tbody id="item-grid"></tbody>
-                </table>
-              </div>
+              <div class="catalog-grid" id="item-grid"></div>
               <div class="card empty-state" id="catalog-empty" hidden>
                 <h3 class="subtitle">No matching items</h3>
                 <p class="copy text-muted-brand mb-3">Try another search or clear the filters.</p>
@@ -131,17 +137,11 @@
                 <h2 class="subtitle mb-0" id="order-heading" tabindex="-1">Current order</h2>
               </div>
               <div class="card-body order-body">
-                <p class="text-small text-muted-brand mb-0" id="order-empty">Add an item from the catalog to start an order.</p>
+                <p class="text-small text-muted-brand mb-0" id="order-empty">Tap an item to add it to the sale.</p>
                 <ul class="list-group list-group-flush order-lines" id="order-lines" aria-label="Items in this order" hidden></ul>
               </div>
               <div class="card-footer order-footer">
                 <div class="order-summary"><span class="text-small">Total quantity</span><strong id="order-quantity">0</strong></div>
-                <label class="form-label" for="counter-phone">Customer phone <span class="fw-normal">(optional)</span></label>
-                <div class="input-group">
-                  <input class="form-control" id="counter-phone" type="tel" autocomplete="off" maxlength="30" placeholder="71 234 567">
-                  <button class="btn btn-soft" id="counter-lookup" type="button">Check</button>
-                </div>
-                <p class="text-small text-muted-brand mt-2 mb-2" id="counter-customer" role="status">Check the phone to award points on this sale.</p>
                 <button class="btn btn-brand w-100" id="save-order" type="button" disabled><i class="bi bi-check2" aria-hidden="true"></i><span>Complete sale</span></button>
                 <p class="text-small order-message" id="order-message" role="status" hidden></p>
               </div>
@@ -151,12 +151,14 @@
 
         <section class="card orders-view" id="orders-view" aria-labelledby="orders-heading" hidden>
           <div class="card-header orders-heading">
-            <h2 class="section-title" id="orders-heading" tabindex="-1">Recent orders</h2>
+            <h2 class="section-title" id="orders-heading" tabindex="-1">Pickup queue</h2>
             <p class="text-small text-muted-brand mb-0" id="orders-count">Loading orders…</p>
+            <nav class="nav filter-tabs mt-2" id="order-filter" aria-label="Order status"></nav>
+            <p class="text-small order-message" id="queue-feedback" role="status" hidden></p>
           </div>
           <div class="empty-state" id="orders-empty" hidden>
-            <h3 class="subtitle">No saved orders yet</h3>
-            <p class="copy text-muted-brand mb-0">Pickup orders and counter sales appear here.</p>
+            <h3 class="subtitle">No orders here</h3>
+            <p class="copy text-muted-brand mb-0">Choose another status to see more orders.</p>
           </div>
           <div class="table-responsive" id="orders-table" hidden>
             <table class="table align-middle mb-0">
@@ -169,15 +171,26 @@
         <section class="card customer-account" id="customers-view" aria-labelledby="customers-heading" hidden>
           <div class="card-header orders-heading">
             <h2 class="section-title" id="customers-heading">Loyalty lookup</h2>
-            <p class="text-small text-muted-brand mb-0">Find a customer by phone to check their balance or redeem a reward.</p>
+            <p class="text-small text-muted-brand mb-0">Look up a phone number to see the customer’s points and orders.</p>
           </div>
           <div class="card-body">
             <form id="customer-search">
-              <label class="form-label" for="lookup-phone">Customer phone</label>
-              <div class="input-group">
-                <input class="form-control" id="lookup-phone" type="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
-                <button class="btn btn-soft" type="submit">Look up</button>
+              <div class="phone-fields" id="lookup-phone-fields">
+                <div>
+                  <label class="form-label" for="lookup-country">Country code</label>
+                  <select class="form-select" id="lookup-country">
+                    <option value="LB">Lebanon (+961)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="lookup-phone">Customer phone</label>
+                  <div class="input-group" dir="ltr">
+                    <span class="input-group-text phone-prefix" aria-hidden="true">+961</span>
+                    <input class="form-control" id="lookup-phone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
+                  </div>
+                </div>
               </div>
+              <button class="btn btn-soft mt-2" type="submit">Look up</button>
             </form>
             <p class="text-small order-message" id="customer-feedback" role="status" hidden></p>
             <div class="customer-metadata" id="customer-metadata" hidden>
@@ -191,23 +204,26 @@
               </div>
             </div>
             <form class="redemption-form" id="cashier-redemption" hidden>
-              <div class="redemption-fields">
-                <div>
-                  <label class="form-label" for="reward-item">Reward item</label>
-                  <select class="form-select" id="reward-item" required></select>
-                </div>
-                <div>
-                  <label class="form-label" for="reward-points">Points to spend</label>
-                  <input class="form-control" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
-                </div>
-              </div>
+              <label class="form-label" for="reward-points">Points to redeem</label>
+              <input class="form-control redemption-amount" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
               <button class="btn btn-brand mt-3" id="review-redemption" type="submit">Review redemption</button>
               <div class="redemption-confirm" id="redemption-confirm" hidden>
                 <p class="copy mb-2" id="redemption-summary" tabindex="-1"></p>
+                <p class="text-small text-muted-brand mb-2" id="redemption-reference"></p>
                 <button class="btn btn-soft" id="edit-redemption" type="button">Go back</button>
-                <button class="btn btn-brand" id="confirm-redemption" type="button">Hand over and redeem</button>
+                <button class="btn btn-brand" id="confirm-redemption" type="button">Redeem points</button>
               </div>
             </form>
+            <section class="mt-4" id="customer-order-history" aria-labelledby="customer-order-history-title" hidden>
+              <h3 class="subtitle" id="customer-order-history-title">Order history</h3>
+              <p class="text-small text-muted-brand mb-0" id="customer-order-history-empty" hidden>No orders are linked to this number yet.</p>
+              <ul class="list-group list-group-flush" id="customer-history-orders"></ul>
+              <button class="btn btn-soft mt-2" id="customer-older-orders" type="button" hidden>Show older orders</button>
+            </section>
+            <section class="mt-3" id="redemption-history" aria-labelledby="redemption-history-title" hidden>
+              <h3 class="subtitle" id="redemption-history-title">Recent redemptions</h3>
+              <ul class="list-group list-group-flush" id="redemption-receipts"></ul>
+            </section>
           </div>
         </section>
       </main>
@@ -215,25 +231,20 @@
   </div>
 
   <template id="item-template">
-    <tr class="item-card">
-      <td>
-        <div class="item-body">
-          <button class="item-photo" type="button">
+    <article class="card item-card">
+          <div class="product-media item-photo">
             <span class="photo-placeholder"><i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden placeholder-label">Photo pending</span></span>
             <img class="product-photo" alt="" loading="lazy" referrerpolicy="no-referrer" hidden>
-            <span class="photo-edit" aria-hidden="true"><i class="bi bi-pencil"></i></span>
-          </button>
+            <button class="item-photo-add" type="button" tabindex="-1"></button>
+            <button class="photo-edit" type="button"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+          </div>
           <div class="item-info">
             <h3 class="subtitle item-name mb-0"></h3>
-            <span class="item-category text-small"></span>
+            <p class="text-small item-meta"><span class="item-category"></span><span class="item-code"></span></p>
+            <p class="item-price text-small fw-bold mb-0" hidden></p>
+            <button class="btn btn-brand item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> <span>Add</span></button>
           </div>
-        </div>
-      </td>
-      <td class="catalog-id"><span class="item-code text-small"></span></td>
-      <td class="catalog-action">
-        <button class="btn btn-soft item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</button>
-      </td>
-    </tr>
+    </article>
   </template>
 
   <div class="modal fade" id="add-item-modal" tabindex="-1" aria-labelledby="add-item-title" aria-hidden="true">
@@ -302,17 +313,38 @@
           <p class="text-small text-muted-brand mb-2" id="order-meta"></p>
           <p class="copy" id="order-customer" hidden></p>
           <ul class="list-group list-group-flush" id="order-detail-lines"></ul>
+          <form id="edit-order-form" aria-labelledby="edit-order-heading" hidden>
+            <h3 class="subtitle" id="edit-order-heading">Edit items</h3>
+            <ul class="list-group list-group-flush" id="edit-order-lines" aria-label="Order items"></ul>
+            <div class="border-top pt-3 mt-3">
+              <label class="form-label" for="edit-item-search">Search menu items</label>
+              <input class="form-control mb-2" id="edit-item-search" type="search" placeholder="Search by name or ID" autocomplete="off">
+              <div class="input-group">
+                <select class="form-select" id="edit-item-choice" aria-label="Menu item"></select>
+                <button class="btn btn-soft" id="add-edit-item" type="button" disabled>Add item</button>
+              </div>
+            </div>
+            <p class="text-small text-muted-brand mt-3 mb-0" id="edit-order-points"></p>
+            <p class="text-small text-muted-brand mt-1 mb-0" id="edit-ready-note" hidden>Changing this pickup moves it back to Preparing.</p>
+          </form>
           <div class="border-top mt-3 pt-3" id="order-confirmation" hidden>
             <h3 class="subtitle" id="order-confirmation-title" tabindex="-1"></h3>
             <p class="copy mb-0" id="order-confirmation-message"></p>
           </div>
           <p class="text-small order-message mt-2 mb-0" id="status-error" role="alert" hidden></p>
+          <p class="text-small mt-2 mb-0" id="order-saved" role="status" hidden></p>
         </div>
         <div class="modal-footer" id="order-actions">
           <button class="btn btn-soft order-delete-button me-auto" id="delete-order" type="button">Delete order</button>
           <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Close</button>
+          <button class="btn btn-soft" id="edit-order" type="button" hidden>Edit order</button>
+          <button class="btn btn-brand" id="add-order-points" type="button" hidden>Add points</button>
           <button class="btn btn-soft" id="cancel-order" type="button">Cancel order</button>
           <button class="btn btn-brand" id="complete-order" type="button">Mark completed</button>
+        </div>
+        <div class="modal-footer" id="edit-order-actions" hidden>
+          <button class="btn btn-soft" id="discard-order-edit" type="button">Discard changes</button>
+          <button class="btn btn-brand" id="save-order-edit" type="submit" form="edit-order-form">Save changes</button>
         </div>
         <div class="modal-footer" id="order-confirmation-actions" hidden>
           <button class="btn btn-soft" id="back-to-order" type="button">Go back</button>
@@ -322,9 +354,46 @@
     </div>
   </div>
 
+  <div class="modal fade" id="sale-points-modal" tabindex="-1" aria-labelledby="sale-points-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="sale-points-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="sale-points-title">Add points</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-small mb-3" id="sale-points-summary"></p>
+          <div class="phone-fields" id="sale-points-phone">
+            <div>
+              <label class="form-label" for="sale-country">Country code</label>
+              <select class="form-select" id="sale-country">
+                <option value="LB">Lebanon (+961)</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="sale-phone">Customer phone</label>
+              <div class="input-group" dir="ltr">
+                <span class="input-group-text phone-prefix" aria-hidden="true">+961</span>
+                <input class="form-control" id="sale-phone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
+              </div>
+            </div>
+          </div>
+          <p class="text-small order-message" id="sale-points-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Skip</button>
+          <button class="btn btn-brand" id="save-sale-points" type="submit">Credit points</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.19/bundle/libphonenumber-min.js" integrity="sha384-AVZdq9w31r15oPXFH/t9/M3oJM90Zw/0woqKEoaYgq3vmLBLmnghdNNmU6fKwxbp" crossorigin="anonymous"></script>
   <script src="../assets/js/workflow.js"></script>
+  <script src="../assets/js/phone.js"></script>
   <script src="../assets/js/data.js"></script>
+  <script src="../assets/js/catalog.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
 </html>

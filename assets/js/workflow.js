@@ -2,10 +2,14 @@ const BARRAK = (() => {
   const pointsPerItem = 10;
   const maxQuantity = 99;
 
-  function normalizePhone(value) {
-    const digits = String(value ?? '').trim().normalize('NFKC')
+  function phoneText(value) {
+    return String(value ?? '').trim().normalize('NFKC')
       .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
       .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+  }
+
+  function normalizePhone(value) {
+    const digits = phoneText(value);
     if (!/^[+\d\s().-]+$/.test(digits)) return '';
     const compact = digits.replace(/[\s().-]/g, '');
     let number = compact;
@@ -33,6 +37,23 @@ const BARRAK = (() => {
     if (!orderActive(order)) return '';
     if (order.kind !== 'customer' || order.status === 'Ready') return 'Completed';
     return order.status === 'Open' ? 'Preparing' : 'Ready';
+  }
+
+  function pickupEditable(order) {
+    return order?.kind === 'customer' && orderActive(order);
+  }
+
+  function orderRevision(order) {
+    return order.updatedAt || order.savedAt;
+  }
+
+  function checkOrderRevision(order, expected) {
+    if (orderRevision(order) !== expected) throw new Error('This order changed. Reopen it to see the latest details.');
+  }
+
+  function nextOrderUpdate(order) {
+    const previous = Date.parse(orderRevision(order));
+    return new Date(Math.max(Date.now(), (Number.isFinite(previous) ? previous + 1 : 0))).toISOString();
   }
 
   function staffQueue(orders) {
@@ -64,5 +85,41 @@ const BARRAK = (() => {
     return lines.reduce((total, line) => total + line.quantity, 0) * pointsPerItem;
   }
 
-  return { pointsPerItem, maxQuantity, requirePhone, orderActive, nextStatus, staffQueue, orderLines, earnedPoints };
+  function revisePickupOrder(order, items, request) {
+    if (!pickupEditable(order)) throw new Error('Only active pickup orders can be edited.');
+    const lines = orderLines(items, request?.lines);
+    const quantities = new Map(order.lines.map(line => [line.itemId, line.quantity]));
+    if (lines.length === order.lines.length && lines.every(line => quantities.get(line.itemId) === line.quantity)) return order;
+    checkOrderRevision(order, request?.updatedAt);
+    return {
+      ...order, lines, status: order.status === 'Ready' ? 'Preparing' : order.status,
+      pointsEarned: earnedPoints(lines), updatedAt: nextOrderUpdate(order)
+    };
+  }
+
+  function requirePointsAmount(value) {
+    if (!Number.isSafeInteger(value) || value < 1) throw new Error('Enter a positive whole number of points.');
+    return value;
+  }
+
+  function requireRecordId(value) {
+    const id = String(value ?? '').trim();
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid record ID.');
+    return id;
+  }
+
+  function linkCounterSale(order, phone) {
+    if (!order || (order.kind && order.kind !== 'counter') || order.status !== 'Completed') {
+      throw new Error('Only completed counter sales can earn points this way.');
+    }
+    if (order.customerPhone) {
+      if (order.customerPhone !== phone) throw new Error('This sale already has points credited to a phone number.');
+      return order;
+    }
+    return { ...order, kind: 'counter', customerPhone: phone, pointsEarned: earnedPoints(order.lines), updatedAt: new Date().toISOString() };
+  }
+
+  return { pointsPerItem, maxQuantity, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
+    orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, orderLines, earnedPoints, revisePickupOrder,
+    requirePointsAmount, requireRecordId, linkCounterSale };
 })();

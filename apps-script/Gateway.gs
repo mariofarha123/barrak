@@ -1,0 +1,38 @@
+let gatewayStaff_ = false;
+
+function doPost(event) {
+  const raw = event?.postData?.contents;
+  if (!raw || raw.length > 2300000) return gatewayResponse_({ error: 'Invalid request.' });
+  try {
+    const { key, method, args, staff } = JSON.parse(raw);
+    const expected = PropertiesService.getScriptProperties().getProperty('BARRAK_GATEWAY_KEY');
+    if (!expected || typeof key !== 'string' || key.length !== expected.length || key !== expected) {
+      return gatewayResponse_({ error: 'Website connection unavailable.' });
+    }
+    if (!Array.isArray(args)) return gatewayResponse_({ error: 'Invalid request.' });
+    const customerActions = {
+      sendCustomerCode, verifyCustomerCode, endCustomerSession, getCustomerDashboard,
+      getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto
+    };
+    const staffActions = {
+      getDashboard, getStaffOrders, createItem, saveItemPhoto, getItemPhoto, lookupCustomer,
+      completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder
+    };
+    const methodIsStaff = Object.prototype.hasOwnProperty.call(staffActions, method);
+    if ((!methodIsStaff && !Object.prototype.hasOwnProperty.call(customerActions, method)) ||
+        (methodIsStaff && staff !== true)) {
+      return gatewayResponse_({ error: 'This action is unavailable.' });
+    }
+    gatewayStaff_ = methodIsStaff;
+    const result = (methodIsStaff ? staffActions : customerActions)[method](...args);
+    return gatewayResponse_({ result: result ?? null });
+  } catch (error) {
+    return gatewayResponse_({ error: error.message || 'The request could not be completed.' });
+  } finally {
+    gatewayStaff_ = false;
+  }
+}
+
+function gatewayResponse_(body) {
+  return ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+}

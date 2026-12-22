@@ -6,7 +6,7 @@ const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp'
 
 function doGet(event) {
   const path = (event?.pathInfo || '').replace(/\/$/, '');
-  if (path === 'shop') {
+  if (path === 'shop' && !PropertiesService.getScriptProperties().getProperty('BARRAK_GATEWAY_KEY')) {
     return HtmlService.createHtmlOutputFromFile('Shop').setTitle('Barrak Pastry & Coffee Shop')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
@@ -109,6 +109,19 @@ function updateItemImage_(itemId, imageReference) {
 
 function getItemPhoto(reference) {
   requireStaff_();
+  return readItemPhoto_(reference);
+}
+
+function getCustomerItemPhoto(token, reference) {
+  sessionPhone_(token);
+  if (!photoId_(reference)) throw new Error('Photo unavailable.');
+  const sheet = namedSheet_(openBook_(), 'Merged Items');
+  const { rows, columns } = readSheet_(sheet, ['ItemOnlinePicture']);
+  if (!rows.some(row => text_(row[columns.ItemOnlinePicture]) === reference)) throw new Error('Photo unavailable.');
+  return readItemPhoto_(reference);
+}
+
+function readItemPhoto_(reference) {
   const id = photoId_(reference);
   const folderId = PropertiesService.getScriptProperties().getProperty(PHOTO_FOLDER_PROPERTY);
   if (!id || !folderId) throw new Error('Photo unavailable.');
@@ -165,6 +178,7 @@ function storePhoto_(photo) {
 }
 
 function requireStaff_() {
+  if (typeof gatewayStaff_ !== 'undefined' && gatewayStaff_) return;
   const email = text_(Session.getActiveUser().getEmail()).toLowerCase();
   const staff = text_(PropertiesService.getScriptProperties().getProperty('STAFF_EMAILS'))
     .toLowerCase().split(',').map(entry => entry.trim());
@@ -219,10 +233,14 @@ function readCatalog_(
     if (!categories.has(categoryId)) {
       categories.set(categoryId, { id: categoryId, name: text_(row[catalog.columns.CategoryName]) || 'Uncategorized' });
     }
+    const price = row[catalog.columns.SalePrice];
+    const currency = text_(row[catalog.columns.SaleCurrency]).toUpperCase();
+    const sellingPrice = Number.isFinite(price) && price >= 0 && /^[A-Z]{3}$/.test(currency) ? { price, currency } : {};
     items.push({
       id, name, categoryId, categoryName: categories.get(categoryId).name,
       secondName: text_(row[catalog.columns.ItemSecondName]),
       imageUrl: validPhotoReference_(text_(row[catalog.columns.ItemOnlinePicture])),
+      ...sellingPrice,
       sort: sortValue_(row[catalog.columns.ItemSortNo])
     });
   }
@@ -232,9 +250,7 @@ function readCatalog_(
 }
 
 function recordId_(value) {
-  const id = text_(value);
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid record ID.');
-  return id;
+  return BARRAK.requireRecordId(value);
 }
 
 function withWriteLock_(operation) {

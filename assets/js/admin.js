@@ -1,9 +1,11 @@
 (() => {
   const byId = id => document.getElementById(id);
   const data = window.barrakData;
-  const { hasPhoto, orderCode } = data;
-  const { maxQuantity: quantityLimit, orderActive, nextStatus } = BARRAK;
-  const pageSize = 9;
+  const { hasPhoto, orderCode, redemptionCode } = data;
+  const { maxQuantity: quantityLimit, orderActive, nextStatus, pickupEditable, orderRevision, earnedPoints } = BARRAK;
+  const rowsPerPage = 5;
+  const customerHistoryPageSize = 12;
+  let pageSize = rowsPerPage;
   const number = new Intl.NumberFormat('en');
   const date = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Beirut'
@@ -15,7 +17,12 @@
   };
 
   const search = byId('search');
-  const category = byId('category');
+  const category = barrakCatalog.filters(byId('category'), () => {
+    state.page = 1;
+    message('item-added');
+    renderCatalog();
+  });
+  const orderFilters = barrakCatalog.filters(byId('order-filter'), renderOrders);
   const sort = byId('sort');
   const grid = byId('item-grid');
   const addItemForm = byId('add-item-form');
@@ -34,34 +41,44 @@
   let photoRequestId;
   const photoDialog = byId('photo-modal');
   const orderDialog = byId('order-modal');
+  const editOrderButton = byId('edit-order');
+  const editOrderForm = byId('edit-order-form');
+  const editOrderItems = byId('edit-order-lines');
+  const editItemSearch = byId('edit-item-search');
+  const editItemChoice = byId('edit-item-choice');
+  const addEditItem = byId('add-edit-item');
+  const saveOrderEdit = byId('save-order-edit');
+  const discardOrderEdit = byId('discard-order-edit');
   const completeOrderButton = byId('complete-order');
   const cancelOrderButton = byId('cancel-order');
   const deleteOrderButton = byId('delete-order');
   const confirmOrderButton = byId('confirm-order-action');
   const backToOrderButton = byId('back-to-order');
+  const addOrderPoints = byId('add-order-points');
   const photoModal = bootstrap.Modal.getOrCreateInstance(photoDialog);
   const orderModal = bootstrap.Modal.getOrCreateInstance(orderDialog);
+  const salePointsDialog = byId('sale-points-modal');
+  const salePointsModal = bootstrap.Modal.getOrCreateInstance(salePointsDialog);
+  const salePointsForm = byId('sale-points-form');
+  const salePhone = barrakPhone.field(byId('sale-points-phone'));
+  const saveSalePoints = byId('save-sale-points');
   let orderChangePending = false;
   let pendingOrderAction;
-  const counterPhone = byId('counter-phone');
-  const counterLookup = byId('counter-lookup');
-  const lookupPhone = byId('lookup-phone');
-  const rewardItem = byId('reward-item');
+  let orderEdit;
+  const lookupForm = byId('customer-search');
+  const lookupPhone = barrakPhone.field(byId('lookup-phone-fields'));
   const rewardPoints = byId('reward-points');
   const redemptionForm = byId('cashier-redemption');
-  let counterCustomer;
+  const redemptionStorageKey = 'barrak-pending-redemption:';
+  let saleForPoints;
+  let savingSalePoints = false;
   let loyaltyCustomer;
+  let customerHistoryLimit = customerHistoryPageSize;
   let redemption;
   let redeeming = false;
   let refreshingOrders = false;
   let queueVersion = 0;
-  const photoObserver = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      photoObserver.unobserve(entry.target);
-      showCardPhoto(entry.target);
-    }
-  }, { rootMargin: '160px' });
+  const photoObserver = barrakCatalog.photos(data.photoSource);
 
   function make(tag, classes, text) {
     const element = document.createElement(tag);
@@ -115,66 +132,31 @@
   }
 
   function fillCategories() {
-    const selected = category.value;
-    const counts = new Map();
-    for (const item of state.catalog) {
-      counts.set(item.categoryId, (counts.get(item.categoryId) || 0) + 1);
-    }
-    category.replaceChildren(new Option('All categories', ''));
-    for (const entry of state.categories) {
-      category.add(new Option(`${entry.name} (${counts.get(entry.id) || 0})`, entry.id));
-    }
-    if (state.categories.some(entry => entry.id === selected)) category.value = selected;
+    category.fill(state.categories);
     byId('item-count').textContent = number.format(state.catalog.length);
     byId('category-count').textContent = number.format(state.categories.length);
     showPhotoCount();
-    const currentReward = rewardItem.value;
-    const items = state.catalog.slice().sort((a, b) => a.name.localeCompare(b.name));
-    rewardItem.replaceChildren(new Option('Choose an item', ''), ...items.map(item => new Option(`${item.name} · ${item.categoryName}`, item.id)));
-    if (currentReward) rewardItem.value = currentReward;
   }
 
   function showPhotoCount() {
     byId('photo-count').textContent = number.format(state.catalog.filter(item => hasPhoto(item.imageUrl)).length);
   }
 
-  async function showCardPhoto(photo) {
-    const image = photo.querySelector('img');
-    const placeholder = photo.querySelector('.photo-placeholder');
-    const unavailable = () => {
-      image.hidden = true;
-      placeholder.hidden = false;
-      placeholder.querySelector('.placeholder-label').textContent = 'Photo unavailable';
-    };
-    try {
-      const url = await data.photoSource(photo.dataset.photoReference);
-      if (!photo.isConnected) return;
-      image.addEventListener('load', () => {
-        image.classList.add('is-loaded');
-        placeholder.hidden = true;
-      }, { once: true });
-      image.addEventListener('error', unavailable, { once: true });
-      image.hidden = false;
-      image.src = url;
-    } catch {
-      unavailable();
-    }
-  }
-
   function makeItemCard(item) {
     const card = byId('item-template').content.firstElementChild.cloneNode(true);
     const photo = card.querySelector('.item-photo');
-    photo.dataset.itemId = item.id;
-    photo.setAttribute('aria-label', `Edit photo for ${item.name}, item ${item.id}`);
-    photo.title = hasPhoto(item.imageUrl) ? 'Edit item photo' : 'Upload item photo';
-    photo.addEventListener('click', () => {
+    const editPhoto = card.querySelector('.photo-edit');
+    editPhoto.dataset.itemId = item.id;
+    editPhoto.setAttribute('aria-label', `Edit photo for ${item.name}, item ${item.id}`);
+    editPhoto.title = hasPhoto(item.imageUrl) ? 'Edit item photo' : 'Upload item photo';
+    editPhoto.addEventListener('click', () => {
       state.photoItem = item;
       byId('photo-item').textContent = `${item.name} · #${item.id}`;
       photoForm.reset();
       photoRequestId = undefined;
       byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
       message('photo-error');
-      photoModal.show(photo);
+      photoModal.show(editPhoto);
     });
     if (hasPhoto(item.imageUrl)) {
       photo.dataset.photoReference = item.imageUrl;
@@ -183,14 +165,31 @@
     card.querySelector('.item-category').textContent = item.categoryName;
     card.querySelector('.item-name').textContent = item.name;
     card.querySelector('.item-code').textContent = `#${item.id}`;
+    barrakCatalog.showPrice(card, item);
     const add = card.querySelector('.item-add');
+    add.dataset.itemId = item.id;
+    const quantity = state.draft.get(item.id)?.quantity;
+    add.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
     add.setAttribute('aria-label', `Add ${item.name} to order`);
     add.addEventListener('click', () => changeQuantity(item, 1));
-    add.disabled = state.saving;
+    add.disabled = state.saving || state.loading || quantity >= quantityLimit;
+    const photoAdd = card.querySelector('.item-photo-add');
+    photoAdd.setAttribute('aria-label', `Add ${item.name} from photo`);
+    photoAdd.disabled = add.disabled;
+    photoAdd.addEventListener('click', () => changeQuantity(item, 1));
     return card;
   }
 
+  function catalogPageSize() {
+    if (!grid.clientWidth) return pageSize;
+    const columns = getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+    return rowsPerPage * columns;
+  }
+
   function renderCatalog(revealItemId) {
+    const firstItem = (state.page - 1) * pageSize;
+    pageSize = catalogPageSize();
+    state.page = Math.floor(firstItem / pageSize) + 1;
     const searchValue = search.value.trim().toLocaleLowerCase();
     const byItemId = searchValue.startsWith('#');
     const query = byItemId ? searchValue.slice(1).trim() : searchValue;
@@ -211,7 +210,6 @@
 
     photoObserver.disconnect();
     grid.replaceChildren(...visible.map(makeItemCard));
-    byId('catalog-table-wrap').hidden = !visible.length;
     byId('catalog-empty').hidden = filtered.length !== 0;
     byId('catalog-pagination').hidden = pageCount <= 1;
     byId('page-number').textContent = `Page ${state.page} of ${pageCount}`;
@@ -223,7 +221,7 @@
   }
 
   function changeQuantity(item, change, focusControl) {
-    if (state.saving) return;
+    if (state.saving || (change > 0 && state.loading)) return;
     const current = state.draft.get(item.id)?.quantity || 0;
     const quantity = current + change;
     if (quantity > quantityLimit) {
@@ -250,7 +248,7 @@
     button.type = 'button';
     button.dataset.id = line.itemId;
     button.dataset.change = change;
-    button.disabled = state.saving || (increase && line.quantity >= quantityLimit);
+    button.disabled = state.saving || (increase && (state.loading || line.quantity >= quantityLimit));
     button.setAttribute('aria-label', `${increase ? 'Add one' : 'Remove one'} ${line.name}`);
     const icon = make('i', increase ? 'bi bi-plus' : 'bi bi-dash');
     icon.setAttribute('aria-hidden', 'true');
@@ -275,8 +273,14 @@
     byId('order-quantity').textContent = number.format(quantity);
     byId('mobile-quantity').textContent = `(${number.format(quantity)})`;
     byId('view-order').hidden = !quantity;
-    byId('save-order').disabled = !quantity || state.saving || state.loading || Boolean(counterPhone.value.trim() && !counterCustomer);
-    counterLookup.disabled = state.saving || !state.loaded || !counterPhone.value.trim();
+    const canAdd = !state.saving && !state.loading;
+    byId('save-order').disabled = !quantity || !canAdd;
+    grid.querySelectorAll('.item-add').forEach(button => {
+      const quantity = state.draft.get(button.dataset.itemId)?.quantity;
+      button.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
+      button.disabled = !canAdd || quantity >= quantityLimit;
+      button.closest('.item-card').querySelector('.item-photo-add').disabled = button.disabled;
+    });
     byId('new-order').disabled = !state.loaded || state.saving;
     byId('new-order').querySelector('span').textContent = quantity ? 'Current order' : 'New order';
   }
@@ -298,7 +302,7 @@
   }
 
   function disableOrderActions(disabled) {
-    for (const button of [completeOrderButton, cancelOrderButton, deleteOrderButton, confirmOrderButton, backToOrderButton]) {
+    for (const button of [completeOrderButton, cancelOrderButton, deleteOrderButton, confirmOrderButton, backToOrderButton, addOrderPoints, editOrderButton]) {
       button.disabled = disabled;
     }
   }
@@ -324,10 +328,12 @@
     byId('order-confirmation-title').focus();
   }
 
-  function openOrder(order, trigger) {
+  function renderOrderDetails(order) {
     state.activeOrder = order;
     byId('order-modal-title').textContent = `Order ${orderCode(order)}`;
-    const points = order.kind === 'reward' ? ` · ${number.format(order.pointsSpent)} points redeemed` : '';
+    const points = order.kind === 'reward'
+      ? ` · ${number.format(order.pointsSpent)} points redeemed`
+      : pickupEditable(order) ? ` · ${number.format(order.pointsEarned ?? 0)} pending points` : '';
     byId('order-meta').textContent = `${date.format(new Date(order.savedAt))} · ${orderType(order)} · ${orderStatus(order)}${points}`;
     message('order-customer', order.customerPhone ? [order.customerName, order.customerPhone].filter(Boolean).join(' · ') : '');
     byId('order-detail-lines').replaceChildren(...order.lines.map(line => {
@@ -338,15 +344,150 @@
     const next = nextStatus(order);
     completeOrderButton.hidden = !next;
     cancelOrderButton.hidden = !orderActive(order);
-    const completionLabel = ['customer', 'reward'].includes(order.kind) ? 'Mark collected' : 'Mark completed';
-    completeOrderButton.textContent = { Preparing: 'Start preparing', Ready: 'Mark ready', Completed: completionLabel }[next] || '';
+    addOrderPoints.hidden = !canCreditSale(order);
+    editOrderButton.hidden = !pickupEditable(order);
+    completeOrderButton.textContent = nextOrderLabel(order);
+  }
+
+  function openOrder(order, trigger) {
+    closeOrderEditor();
+    renderOrderDetails(order);
     disableOrderActions(true);
-    showOrderConfirmation();
+    message('order-saved');
     orderModal.show(trigger);
   }
 
+  function closeOrderEditor() {
+    orderEdit = undefined;
+    editOrderForm.hidden = true;
+    byId('edit-order-actions').hidden = true;
+    byId('order-detail-lines').hidden = false;
+    showOrderConfirmation();
+  }
+
+  function startOrderEdit() {
+    const order = state.activeOrder;
+    if (orderChangePending || !pickupEditable(order)) return;
+    orderEdit = new Map(order.lines.map(line => [line.itemId, { ...line }]));
+    byId('order-actions').hidden = true;
+    byId('order-detail-lines').hidden = true;
+    editOrderForm.hidden = false;
+    byId('edit-order-actions').hidden = false;
+    byId('edit-ready-note').hidden = order.status !== 'Ready';
+    message('status-error');
+    message('order-saved');
+    editItemSearch.value = '';
+    renderOrderEdit();
+    editItemSearch.focus();
+  }
+
+  function fillEditItemChoice() {
+    const selected = editItemChoice.value;
+    const query = editItemSearch.value.trim().toLocaleLowerCase().replace(/^#/, '');
+    const choices = state.catalog.filter(item => !orderEdit.has(item.id) &&
+      [item.name, item.secondName, item.categoryName, item.id].some(value => value?.toLocaleLowerCase().includes(query)));
+    editItemChoice.replaceChildren(new Option(choices.length ? 'Choose an item' : 'No matching items', ''),
+      ...choices.map(item => new Option(`${item.name} · ${item.categoryName} (#${item.id})`, item.id)));
+    if (choices.some(item => item.id === selected)) editItemChoice.value = selected;
+    addEditItem.disabled = !editItemChoice.value;
+  }
+
+  function showEditPoints() {
+    const lines = [...orderEdit.values()];
+    const valid = lines.length > 0 && lines.every(line =>
+      Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= quantityLimit);
+    saveOrderEdit.disabled = orderChangePending || !valid;
+    message('edit-order-points', valid ? `${number.format(earnedPoints(lines))} pending points after saving` :
+      lines.length ? '' : 'Add at least one item, or discard changes to cancel the order.');
+  }
+
+  function renderOrderEdit() {
+    editOrderItems.replaceChildren(...Array.from(orderEdit.values(), line => {
+      const row = make('li', 'list-group-item edit-order-line d-flex align-items-center justify-content-between gap-2 px-0');
+      const controls = make('div', 'd-flex align-items-center gap-2 flex-shrink-0');
+      const quantity = make('input', 'form-control edit-line-quantity');
+      quantity.type = 'number';
+      quantity.inputMode = 'numeric';
+      quantity.min = 1;
+      quantity.max = quantityLimit;
+      quantity.required = true;
+      quantity.value = line.quantity;
+      quantity.setAttribute('aria-label', `Quantity for ${line.name}`);
+      quantity.addEventListener('input', () => {
+        line.quantity = quantity.valueAsNumber;
+        showEditPoints();
+      });
+      const remove = make('button', 'btn btn-soft', 'Remove');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Remove ${line.name}`);
+      remove.addEventListener('click', () => {
+        orderEdit.delete(line.itemId);
+        renderOrderEdit();
+        editItemSearch.focus();
+      });
+      controls.append(quantity, remove);
+      row.append(make('span', 'text-small', line.name), controls);
+      return row;
+    }));
+    fillEditItemChoice();
+    showEditPoints();
+  }
+
+  async function saveEditedOrder(event) {
+    event.preventDefault();
+    if (!orderEdit || saveOrderEdit.disabled || orderChangePending) return;
+    const order = state.activeOrder;
+    const lines = Array.from(orderEdit.values(), ({ itemId, quantity }) => ({ itemId, quantity }));
+    orderChangePending = true;
+    const controls = [...editOrderForm.querySelectorAll('input, select, button'), discardOrderEdit, saveOrderEdit];
+    controls.forEach(control => { control.disabled = true; });
+    saveOrderEdit.textContent = 'Saving…';
+    message('status-error');
+    let edited;
+    try {
+      edited = await data.editPickupOrder(order.id, { lines, updatedAt: orderRevision(order) });
+      replaceOrder(edited);
+    } catch (error) {
+      message('status-error', errorText(error));
+    } finally {
+      orderChangePending = false;
+      saveOrderEdit.textContent = 'Save changes';
+      controls.forEach(control => { control.disabled = false; });
+      addEditItem.disabled = !editItemChoice.value;
+      showEditPoints();
+    }
+    if (edited) {
+      closeOrderEditor();
+      renderOrderDetails(edited);
+      message('order-saved', order.status === 'Ready' && edited.status === 'Preparing'
+        ? 'Changes saved. The pickup is back in Preparing.' : 'Changes saved.');
+      editOrderButton.focus();
+    } else {
+      refreshOrders();
+    }
+  }
+
+  function canCreditSale(order) {
+    return order && (!order.kind || order.kind === 'counter') && order.status === 'Completed' && !order.customerPhone;
+  }
+
+  function nextOrderLabel(order) {
+    const completion = ['customer', 'reward'].includes(order.kind) ? 'Mark collected' : 'Mark completed';
+    return { Preparing: 'Start preparing', Ready: 'Mark ready', Completed: completion }[nextStatus(order)] || '';
+  }
+
   function renderOrders() {
-    const rows = state.orders.map(order => {
+    const group = order => orderActive(order) ? order.status : 'History';
+    const counts = new Map();
+    for (const order of state.orders) counts.set(group(order), (counts.get(group(order)) || 0) + 1);
+    orderFilters.fill([
+      { id: 'Open', name: `New (${counts.get('Open') || 0})` },
+      { id: 'Preparing', name: `Preparing (${counts.get('Preparing') || 0})` },
+      { id: 'Ready', name: `Ready (${counts.get('Ready') || 0})` },
+      { id: 'History', name: 'History' }
+    ], 'All orders');
+    const visible = state.orders.filter(order => !orderFilters.value || group(order) === orderFilters.value);
+    const rows = visible.map(order => {
       const row = make('tr');
       const cell = make('th', '', orderCode(order));
       cell.scope = 'row';
@@ -355,12 +496,20 @@
       if (order.customerPhone) customerCell.append(make('span', 'd-block text-small text-muted-brand', order.customerPhone));
       const tone = order.status === 'Completed' ? 'tone-sage' : order.status === 'Cancelled' ? 'tone-cream' : 'tone-red';
       statusCell.append(make('span', `order-status text-small ${tone}`, orderStatus(order)));
-      const actionCell = make('td', 'text-end');
+      const actionCell = make('td', 'text-end order-row-actions');
       const view = make('button', 'btn btn-soft', 'View');
       view.type = 'button';
       view.dataset.orderId = order.id;
       view.setAttribute('aria-label', `View order ${orderCode(order)}`);
       view.addEventListener('click', () => openOrder(order, view));
+      const action = nextStatus(order);
+      if (action) {
+        const advance = make('button', 'btn btn-brand queue-advance', nextOrderLabel(order));
+        advance.type = 'button';
+        advance.disabled = orderChangePending;
+        advance.addEventListener('click', () => applyOrderAction('complete', order));
+        actionCell.append(advance);
+      }
       actionCell.append(view);
       row.append(cell, make('td', '', orderType(order)), customerCell, make('td', '', date.format(new Date(order.savedAt))),
         make('td', '', number.format(totalQuantity(order.lines))), statusCell, actionCell);
@@ -394,7 +543,7 @@
       state.categories = result.categories;
       state.orders = result.orders;
       state.loaded = true;
-      for (const control of [search, category, sort]) control.disabled = false;
+      for (const control of [search, sort]) control.disabled = false;
       fillCategories();
       renderCatalog();
       renderOrders();
@@ -460,7 +609,7 @@
     fillCategories();
     const item = state.catalog.find(entry => entry.id === result.itemId);
     search.value = '';
-    category.value = item.categoryId;
+    category.select(item.categoryId);
     renderCatalog(item.id);
     message('item-added', `${item.name} was added to ${item.categoryName}.`);
     addItemModal.hide();
@@ -471,86 +620,163 @@
     state.requestId ??= crypto.randomUUID();
     state.saving = true;
     byId('refresh').disabled = true;
-    counterPhone.disabled = true;
     byId('save-order').querySelector('span').textContent = 'Completing…';
-    grid.querySelectorAll('.item-add').forEach(button => { button.disabled = true; });
     renderDraft();
     message('order-message');
+    let completed;
     try {
       const lines = Array.from(state.draft.values(), ({ itemId, quantity }) => ({ itemId, quantity }));
-      const order = await data.completeCounterSale({ id: state.requestId, lines, phone: counterCustomer?.phone || '' });
+      const order = await data.completeCounterSale({ id: state.requestId, lines });
       replaceOrder(order);
       state.draft.clear();
       state.requestId = null;
-      counterPhone.value = '';
-      counterCustomer = undefined;
-      message('counter-customer', 'Check the phone to award points on this sale.');
-      const points = order.pointsEarned ? ` ${number.format(order.pointsEarned)} points added to ${order.customerPhone}.` : '';
-      message('order-message', `Sale ${orderCode(order)} completed.${points}`);
+      message('order-message', `Sale ${orderCode(order)} completed.`);
+      completed = order;
     } catch (error) {
       message('order-message', errorText(error));
     } finally {
       state.saving = false;
-      counterPhone.disabled = false;
       byId('refresh').disabled = false;
       byId('save-order').querySelector('span').textContent = 'Complete sale';
-      grid.querySelectorAll('.item-add').forEach(button => { button.disabled = false; });
       renderDraft();
+      if (completed && canCreditSale(completed)) openSalePoints(completed);
     }
   }
 
-  function customerName(result) {
+  function customerName(result, fallback = result.phone) {
     const name = result.profile ? `${result.profile.firstName} ${result.profile.lastName}`.trim() : '';
-    return name || result.phone;
+    return name || fallback;
   }
 
-  async function checkCounterPhone() {
-    if (counterLookup.disabled) return;
-    const value = counterPhone.value;
-    counterLookup.disabled = true;
+  function openSalePoints(order) {
+    saleForPoints = order;
+    salePointsForm.reset();
+    salePhone.refresh();
+    byId('sale-points-summary').textContent = `Sale ${orderCode(order)} · ${number.format(BARRAK.earnedPoints(order.lines))} points`;
+    message('sale-points-error');
+    salePointsModal.show();
+  }
+
+  async function creditSale(event) {
+    event.preventDefault();
+    if (!saleForPoints || savingSalePoints) return;
+    const order = saleForPoints;
+    message('sale-points-error');
+    savingSalePoints = true;
+    const controls = salePointsForm.querySelectorAll('button, input, select');
+    controls.forEach(control => { control.disabled = true; });
+    saveSalePoints.textContent = 'Crediting…';
+    let linked;
     try {
-      const result = await data.lookupCustomer(value);
-      if (counterPhone.value !== value) return;
-      counterCustomer = result;
-      const description = result.profile
-        ? `${customerName(result)} · ${number.format(result.balance)} available points`
-        : `Points will be credited to ${result.phone}.`;
-      message('counter-customer', description);
+      linked = await data.creditCounterSale(order.id, salePhone.number());
+      replaceOrder(linked);
+      const status = `${number.format(linked.pointsEarned)} points credited to ${linked.customerPhone}.`;
+      message(byId('orders-view').hidden ? 'order-message' : 'queue-feedback', status);
     } catch (error) {
-      if (counterPhone.value === value) message('counter-customer', errorText(error));
+      message('sale-points-error', errorText(error));
     } finally {
-      renderDraft();
+      savingSalePoints = false;
+      controls.forEach(control => { control.disabled = false; });
+      saveSalePoints.textContent = 'Credit points';
+      if (linked) salePointsModal.hide();
     }
   }
 
   function showRedemptionReview() {
+    const pending = redemption && pendingRedemption(redemption.phone)?.id === redemption.id;
     byId('redemption-confirm').hidden = !redemption;
     byId('review-redemption').hidden = Boolean(redemption);
-    rewardItem.disabled = Boolean(redemption);
     rewardPoints.disabled = Boolean(redemption);
+    byId('edit-redemption').disabled = Boolean(pending) || redeeming;
+    byId('confirm-redemption').textContent = pending ? 'Retry redemption' : 'Redeem points';
+    byId('redemption-reference').textContent = redemption ? `Code ${redemptionCode(redemption)}` : '';
+  }
+
+  function pendingRedemption(phone) {
+    try {
+      const request = JSON.parse(sessionStorage.getItem(redemptionStorageKey + phone));
+      return request?.phone === phone ? request : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberRedemption(phone, request) {
+    try {
+      if (request) sessionStorage.setItem(redemptionStorageKey + phone, JSON.stringify(request));
+      else sessionStorage.removeItem(redemptionStorageKey + phone);
+    } catch {
+      // The open confirmation still retains the request if session storage is unavailable.
+    }
+  }
+
+  function showLoyaltyCustomer(result) {
+    loyaltyCustomer = result;
+    byId('customer-metadata').hidden = false;
+    byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No customer account';
+    byId('customer-number').textContent = result.phone;
+    byId('customer-balance').textContent = number.format(result.balance);
+    redemptionForm.hidden = !redemption && (!result.profile || result.balance < 1);
+    rewardPoints.max = result.balance;
+    renderCustomerOrders(result.orders || []);
+    const receipts = result.redemptions || [];
+    byId('redemption-history').hidden = !receipts.length;
+    byId('redemption-receipts').replaceChildren(...receipts.map(receipt => {
+      const row = make('li', 'list-group-item d-flex justify-content-between align-items-center gap-2 px-0');
+      const reference = make('div');
+      reference.append(make('strong', 'text-small', redemptionCode(receipt)));
+      if (receipt.savedAt) reference.append(make('div', 'text-small text-muted-brand', date.format(new Date(receipt.savedAt))));
+      row.append(reference, make('span', 'text-small', `−${number.format(receipt.pointsSpent)} points`));
+      return row;
+    }));
+  }
+
+  function renderCustomerOrders(orders) {
+    byId('customer-order-history').hidden = false;
+    byId('customer-order-history-empty').hidden = orders.length > 0;
+    byId('customer-older-orders').hidden = orders.length <= customerHistoryLimit;
+    byId('customer-history-orders').replaceChildren(...orders.slice(0, customerHistoryLimit).map(order => {
+      const row = make('li', 'list-group-item d-flex justify-content-between align-items-start gap-2 px-0');
+      const details = make('div', 'text-break');
+      details.append(
+        make('h4', 'subtitle mb-1', `${orderType(order)} ${orderCode(order)}`),
+        make('p', 'text-small mb-1', order.lines.map(line => `${line.quantity} × ${line.name}`).join(', ')),
+        make('p', 'text-small text-muted-brand mb-0', date.format(new Date(order.savedAt)))
+      );
+      const tone = order.status === 'Completed' ? 'tone-sage' : order.status === 'Cancelled' ? 'tone-cream' : 'tone-red';
+      row.append(details, make('span', `order-status text-small ${tone}`, orderStatus(order)));
+      return row;
+    }));
   }
 
   async function findLoyaltyCustomer(event) {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button');
     if (redeeming || button.disabled) return;
-    const value = lookupPhone.value;
+    const value = lookupPhone.input.value;
+    const country = lookupPhone.country.value;
+    const unchanged = () => value === lookupPhone.input.value && country === lookupPhone.country.value;
+    clearLoyaltyLookup();
     button.disabled = true;
-    message('customer-feedback');
     try {
-      const result = await data.lookupCustomer(value);
-      if (value !== lookupPhone.value) return;
-      loyaltyCustomer = result;
-      redemption = undefined;
-      showRedemptionReview();
-      byId('customer-metadata').hidden = false;
-      byId('customer-name').textContent = result.profile ? customerName(result) : 'No customer account';
-      byId('customer-number').textContent = result.phone;
-      byId('customer-balance').textContent = number.format(result.balance);
-      redemptionForm.hidden = !result.profile || result.balance < 1;
-      rewardPoints.max = result.balance;
+      const result = await data.lookupCustomer(lookupPhone.number());
+      if (!unchanged()) return;
+      const pending = pendingRedemption(result.phone);
+      if (pending) {
+        const posted = (result.redemptions || []).find(receipt => receipt.id === pending.id);
+        if (posted) {
+          rememberRedemption(result.phone, null);
+          message('customer-feedback', `Redeemed ${number.format(posted.pointsSpent)} points. Code ${redemptionCode(posted)}.`);
+        } else {
+          redemption = pending;
+          rewardPoints.value = pending.points;
+          byId('redemption-summary').textContent = `Retry the ${number.format(pending.points)}-point redemption for ${pending.phone} to confirm its result.`;
+          showRedemptionReview();
+        }
+      }
+      showLoyaltyCustomer(result);
     } catch (error) {
-      if (value === lookupPhone.value) message('customer-feedback', errorText(error));
+      if (unchanged()) message('customer-feedback', errorText(error));
     } finally {
       button.disabled = false;
     }
@@ -559,39 +785,57 @@
   function reviewRedemption(event) {
     event.preventDefault();
     if (!loyaltyCustomer || redemption) return;
-    const item = state.catalog.find(entry => entry.id === rewardItem.value);
     const points = rewardPoints.valueAsNumber;
-    if (!item || !Number.isSafeInteger(points) || points < 1 || points > loyaltyCustomer.balance) {
-      message('customer-feedback', 'Choose a reward item and an amount within the available balance.');
+    if (!Number.isSafeInteger(points) || points < 1 || points > loyaltyCustomer.balance) {
+      message('customer-feedback', 'Enter a whole number within the available points balance.');
       return;
     }
-    redemption = { id: crypto.randomUUID(), phone: loyaltyCustomer.phone, itemId: item.id, points };
+    redemption = { id: crypto.randomUUID(), phone: loyaltyCustomer.phone, points };
     message('customer-feedback');
     showRedemptionReview();
-    byId('redemption-summary').textContent = `Give ${item.name} to ${customerName(loyaltyCustomer)} and redeem ${number.format(points)} points.`;
+    byId('redemption-summary').textContent = `Redeem ${number.format(points)} points from ${loyaltyCustomer.phone}? ${number.format(loyaltyCustomer.balance - points)} points will remain.`;
     byId('redemption-summary').focus();
   }
 
   async function confirmRedemption() {
     if (!redemption || redeeming) return;
+    const request = redemption;
     redeeming = true;
-    for (const id of ['confirm-redemption', 'edit-redemption', 'lookup-phone']) byId(id).disabled = true;
+    const controls = [
+      byId('confirm-redemption'), byId('edit-redemption'),
+      lookupPhone.input, lookupPhone.country, lookupForm.querySelector('button')
+    ];
+    for (const control of controls) control.disabled = true;
+    rememberRedemption(request.phone, request);
     try {
-      const order = await data.redeemPoints(redemption);
-      replaceOrder(order);
-      loyaltyCustomer.balance = order.pointsRemaining;
-      byId('customer-balance').textContent = number.format(loyaltyCustomer.balance);
-      rewardPoints.max = loyaltyCustomer.balance;
+      const receipt = await data.redeemPoints(request);
+      rememberRedemption(request.phone, null);
       redemption = undefined;
       showRedemptionReview();
       redemptionForm.reset();
-      redemptionForm.hidden = loyaltyCustomer.balance < 1;
-      message('customer-feedback', `Redeemed ${number.format(order.pointsSpent)} points for ${order.lines[0].name}.`);
+      const previous = (loyaltyCustomer.redemptions || []).filter(entry => entry.id !== receipt.id);
+      showLoyaltyCustomer({
+        ...loyaltyCustomer, balance: receipt.pointsRemaining, redemptions: [receipt, ...previous].slice(0, 20)
+      });
+      message('customer-feedback', `Redeemed ${number.format(receipt.pointsSpent)} points. Code ${redemptionCode(receipt)}.`);
     } catch (error) {
-      message('customer-feedback', errorText(error));
+      const declined = ['The customer does not have enough available points.',
+        'This request has already been used.', 'This redemption was already refunded.'].includes(error.message);
+      if (declined) {
+        rememberRedemption(request.phone, null);
+        redemption = undefined;
+        try {
+          showLoyaltyCustomer(await data.lookupCustomer(request.phone));
+        } catch {
+          // The decline can still be displayed if the balance could not be refreshed.
+        }
+      }
+      const feedback = declined ? errorText(error) : 'The result could not be confirmed. Retry this redemption to check it.';
+      message('customer-feedback', feedback);
     } finally {
       redeeming = false;
-      for (const id of ['confirm-redemption', 'edit-redemption', 'lookup-phone']) byId(id).disabled = false;
+      for (const control of controls) control.disabled = false;
+      showRedemptionReview();
     }
   }
 
@@ -626,7 +870,7 @@
     });
   }
 
-  for (const control of [search, category, sort]) {
+  for (const control of [search, sort]) {
     control.addEventListener(control === search ? 'input' : 'change', () => {
       state.page = 1;
       message('item-added');
@@ -642,7 +886,7 @@
   }
   byId('clear-filters').addEventListener('click', () => {
     search.value = '';
-    category.value = '';
+    category.select('');
     state.page = 1;
     renderCatalog();
     search.focus();
@@ -654,27 +898,55 @@
   });
   byId('view-order').addEventListener('click', focusOrder);
   byId('save-order').addEventListener('click', saveDraft);
-  counterPhone.addEventListener('input', () => {
-    counterCustomer = undefined;
-    state.requestId = null;
-    message('counter-customer', 'Check the phone to award points on this sale.');
-    renderDraft();
+  salePointsForm.addEventListener('submit', creditSale);
+  salePointsDialog.addEventListener('shown.bs.modal', () => salePhone.input.focus());
+  salePointsDialog.addEventListener('hide.bs.modal', event => { if (savingSalePoints) event.preventDefault(); });
+  salePointsDialog.addEventListener('hidden.bs.modal', () => {
+    if (byId('orders-view').hidden) search.focus();
+    else {
+      const row = byId('orders-rows').querySelector(`[data-order-id="${CSS.escape(saleForPoints.id)}"]`);
+      (row || byId('orders-heading')).focus();
+    }
+    saleForPoints = undefined;
   });
-  counterLookup.addEventListener('click', checkCounterPhone);
-  byId('customer-search').addEventListener('submit', findLoyaltyCustomer);
-  lookupPhone.addEventListener('input', () => {
+  addOrderPoints.addEventListener('click', () => {
+    const order = state.activeOrder;
+    if (!canCreditSale(order)) return;
+    orderDialog.addEventListener('hidden.bs.modal', () => openSalePoints(order), { once: true });
+    orderModal.hide();
+  });
+  lookupForm.addEventListener('submit', findLoyaltyCustomer);
+  function clearLoyaltyLookup() {
     loyaltyCustomer = undefined;
+    customerHistoryLimit = customerHistoryPageSize;
     redemption = undefined;
     showRedemptionReview();
     byId('customer-metadata').hidden = true;
+    byId('customer-order-history').hidden = true;
+    byId('customer-history-orders').replaceChildren();
+    byId('redemption-history').hidden = true;
+    byId('redemption-receipts').replaceChildren();
     redemptionForm.hidden = true;
     message('customer-feedback');
+  }
+  lookupPhone.input.addEventListener('input', clearLoyaltyLookup);
+  lookupPhone.country.addEventListener('change', clearLoyaltyLookup);
+  byId('customer-older-orders').addEventListener('click', () => {
+    if (!loyaltyCustomer) return;
+    const firstNew = customerHistoryLimit;
+    customerHistoryLimit += customerHistoryPageSize;
+    renderCustomerOrders(loyaltyCustomer.orders || []);
+    const row = byId('customer-history-orders').children[firstNew];
+    if (row) {
+      row.tabIndex = -1;
+      row.focus();
+    }
   });
   redemptionForm.addEventListener('submit', reviewRedemption);
   byId('edit-redemption').addEventListener('click', () => {
     redemption = undefined;
     showRedemptionReview();
-    rewardItem.focus();
+    rewardPoints.focus();
   });
   byId('confirm-redemption').addEventListener('click', confirmRedemption);
   byId('refresh').addEventListener('click', load);
@@ -741,12 +1013,14 @@
     announce(saved ? 'Item photo saved.' : 'Item photo removed.');
   });
 
-  async function applyOrderAction(action) {
+  async function applyOrderAction(action, queuedOrder) {
     if (orderChangePending) return;
     orderChangePending = true;
+    const errorTarget = queuedOrder ? 'queue-feedback' : 'status-error';
     disableOrderActions(true);
-    message('status-error');
-    const order = state.activeOrder;
+    message(errorTarget);
+    const order = queuedOrder || state.activeOrder;
+    byId('orders-rows').querySelectorAll('.queue-advance').forEach(button => { button.disabled = true; });
     let feedback;
     try {
       if (action === 'delete') {
@@ -755,23 +1029,45 @@
         renderOrders();
         feedback = `Order ${orderCode(order)} deleted.`;
       } else {
-        const updated = await data.updateOrderStatus(order.id, action === 'cancel' ? 'Cancelled' : nextStatus(order));
+        const updated = await data.updateOrderStatus(order.id, action === 'cancel' ? 'Cancelled' : nextStatus(order), orderRevision(order));
         replaceOrder(updated);
         feedback = `Order ${orderCode(updated)} updated to ${orderStatus(updated).toLowerCase()}.`;
       }
     } catch (error) {
-      message('status-error', errorText(error));
+      message(errorTarget, errorText(error));
     } finally {
       orderChangePending = false;
       disableOrderActions(false);
+      byId('orders-rows').querySelectorAll('.queue-advance').forEach(button => { button.disabled = false; });
     }
     if (feedback) {
-      orderModal.hide();
+      if (queuedOrder) {
+        message('queue-feedback', feedback);
+        (byId('orders-rows').querySelector(`[data-order-id="${CSS.escape(order.id)}"]`) || byId('orders-heading')).focus();
+      } else orderModal.hide();
       announce(feedback);
-    }
+    } else refreshOrders();
   }
 
   completeOrderButton.addEventListener('click', () => applyOrderAction('complete'));
+  editOrderButton.addEventListener('click', startOrderEdit);
+  discardOrderEdit.addEventListener('click', () => { closeOrderEditor(); editOrderButton.focus(); });
+  editOrderForm.addEventListener('submit', saveEditedOrder);
+  editItemSearch.addEventListener('input', fillEditItemChoice);
+  editItemSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      editItemChoice.focus();
+    }
+  });
+  editItemChoice.addEventListener('change', () => { addEditItem.disabled = !editItemChoice.value; });
+  addEditItem.addEventListener('click', () => {
+    const item = state.catalog.find(entry => entry.id === editItemChoice.value);
+    if (!orderEdit || !item || orderChangePending) return;
+    orderEdit.set(item.id, { itemId: item.id, name: item.name, quantity: 1 });
+    renderOrderEdit();
+    editItemSearch.focus();
+  });
   cancelOrderButton.addEventListener('click', () => showOrderConfirmation('cancel'));
   deleteOrderButton.addEventListener('click', () => showOrderConfirmation('delete'));
   confirmOrderButton.addEventListener('click', () => { if (pendingOrderAction) applyOrderAction(pendingOrderAction); });
@@ -781,8 +1077,65 @@
     trigger.focus();
   });
 
-  byId('source-name').textContent = data.source;
-  data.onPreviewChange(refreshOrders);
-  if (data.live) window.setInterval(() => { if (!document.hidden) refreshOrders(); }, 10000);
-  load();
+  const catalogResize = new ResizeObserver(() => {
+    if (state.loaded && catalogPageSize() !== pageSize) renderCatalog();
+  });
+  catalogResize.observe(grid);
+
+  async function start() {
+    if (data.staffLoginRequired) {
+      const layout = document.querySelector('.admin-layout');
+      layout.hidden = true;
+      const form = byId('staff-sign-in-form');
+      const access = byId('staff-access-code');
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = form.querySelector('button');
+        if (submit.disabled) return;
+        submit.disabled = true;
+        message('staff-sign-in-error');
+        try {
+          await data.signInStaff(access.value);
+          location.reload();
+        } catch (error) {
+          message('staff-sign-in-error', errorText(error));
+          submit.disabled = false;
+        }
+      });
+      let signedIn;
+      try {
+        signedIn = await data.staffSession();
+      } catch (error) {
+        message('staff-sign-in-error', errorText(error));
+      }
+      if (!signedIn) {
+        byId('staff-sign-in').hidden = false;
+        access.focus();
+        return;
+      }
+      layout.hidden = false;
+      const signOut = byId('staff-sign-out');
+      signOut.hidden = false;
+      signOut.addEventListener('click', async () => {
+        signOut.disabled = true;
+        try {
+          await data.signOutStaff();
+          location.reload();
+        } catch (error) {
+          signOut.disabled = false;
+          message('load-error', errorText(error));
+        }
+      });
+      window.addEventListener('barrak-staff-expired', () => location.reload(), { once: true });
+    }
+    byId('source-name').textContent = data.source;
+    data.onPreviewChange(refreshOrders);
+    if (data.live) {
+      window.setInterval(() => { if (!document.hidden) refreshOrders(); }, 8000);
+      window.addEventListener('focus', refreshOrders);
+    }
+    load();
+  }
+
+  start();
 })();

@@ -10,33 +10,49 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
-The preview stores orders and points in one browser profile, with sign-in by phone number. Lebanese local numbers and their international equivalents identify the same account. Existing preview orders without a phone stay unassigned. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
+The preview stores orders and points in one browser profile, with sign-in by phone number. The country selector defaults to Lebanon (+961). Customer sign-in and cashier phone entry resolve the number to the same international format. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
 
 ## Order and loyalty flow
 
 | Situation | What staff and the customer do |
 | --- | --- |
-| Phone order | The customer signs in with their phone and places a pickup order. **Orders** shows it as **New** with the customer's name, phone, and items. Staff choose **Start preparing**, then **Mark ready**. The customer can follow progress in **Activity**. Staff choose **Mark collected** after handing over the paid order. |
-| Counter sale | The cashier adds the items in **Catalog**, asks for the customer's phone, and chooses **Check**. The cashier verifies the number and chooses **Complete sale** after payment. A new number can earn points before the customer first signs in. Leave the phone blank for a guest sale. |
-| Reward | The customer gives their phone number at the counter. In **Customers**, the cashier looks up the number, selects the item and enters the points agreed with the customer. The cashier reviews the redemption and selects **Hand over and redeem** when they provide the item. The customer sees the deduction and item in **Activity**. |
+| Phone order | The customer signs in with their phone and places a pickup order. **Orders** shows it as **New** with the customer's name, phone, and items. Staff choose **Start preparing**, then **Mark ready**. The customer can follow progress in **My orders**. Staff choose **Mark collected** after handing over the paid order. |
+| Pickup changes | Staff open **Orders → View → Edit order** to add or remove items or change quantities before collection. Saving updates the customer’s order and pending points. Changes to a ready pickup move it back to **Preparing**. |
+| Counter sale | In **Catalog**, the cashier adds items and chooses **Complete sale** after payment. The saved sale then offers **Add points**. Enter a phone number and choose **Credit points**, or skip it. Staff can reopen a completed sale without a phone in **Orders** and add points later. The phone number earns points even before the customer first signs in. |
+| Points redemption | The customer gives their phone number at the counter. In **Customers**, the cashier looks up the number, enters the points agreed with the customer, and confirms **Redeem points** when handing over the gift. The system records the point deduction and a redemption reference. The cashier handles the gift in person. The customer sees the same reference under **Orders and points**. |
 
-Barrak currently awards 10 points per item on collection or on completion of a linked counter sale. The rate lives in `assets/js/workflow.js` and is included in the Apps Script bundle. Cancelling a pending pickup clears its estimated points. Deleting a finished order removes it from the order list and preserves the completed points entry. Older preview reward claims can still be collected or cancelled by staff.
+Customers can browse their saved orders under **My orders**. Staff can look up a phone number in **Customers** to see that number’s order history alongside its points balance. Both views let you load older entries.
+
+Barrak awards 10 points per item when a pickup is collected or when a phone number is credited for a completed counter sale. The rate lives in `assets/js/workflow.js` and is included in the Apps Script bundle. Cancelling a pending pickup clears its estimated points. Deleting a finished order removes it from the order list and preserves the completed points entry. Older preview reward claims can still be collected or cancelled by staff.
+
+Only available points can be redeemed. The cashier can reopen the same phone lookup after a lost confirmation to retrieve the receipt or retry the original deduction. The system checks the balance again when staff confirm the deduction.
 
 ## Deploy the Google Sheets backend
 
 1. Open the original workbook in Drive and choose **File → Save as Google Sheets**. Keep the `Merged Items` and `Categories` names and headers. Keep the workbook private. [Google’s workbook conversion instructions](https://support.google.com/docs/answer/9331167)
-2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script**. Add `Code.gs`, `Commerce.gs`, `CustomerAuth.gs`, and `Workflow.gs` from `dist/apps-script/`. Create the **Shop** HTML file from the generated bundle. Enable the manifest in project settings and replace it with the generated `appsscript.json`. The manifest adds the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
-3. Set the script properties below under **Project Settings → Script Properties**. Configure Twilio Verify with a six-digit SMS code and enable delivery to the countries you serve. Store the Verify credentials in Apps Script properties. Test delivery to a real Lebanese phone before rollout. [Twilio Verify SMS](https://www.twilio.com/docs/verify/sms) · [Twilio Verify geographic permissions](https://www.twilio.com/docs/verify/verify-geo-permissions)
-4. Serve `admin/index.html` at `/admin/` on the Barrak website. The website dashboard currently uses browser preview data. A production website deployment needs an authenticated connection to the Apps Script staff functions before using this dashboard for live orders or loyalty. The server checks the signed-in Google identity against `STAFF_EMAILS` on every staff operation. [Apps Script Session](https://developers.google.com/apps-script/reference/base/session)
-5. Once Twilio Verify and the live website dashboard connection are configured, the customer web app can be deployed as **Me**, available to **Anyone** where your Workspace permits it, with `/shop` after `/exec`. The customer verifies their phone by SMS before the backend returns their activity or accepts orders. [Apps Script Web Apps](https://developers.google.com/apps-script/guides/web)
+2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and upload the generated files from `dist/apps-script/`. Include the manifest and enable the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
+3. Set the script properties below under **Project Settings → Script Properties**. Configure Twilio Verify with six-digit SMS codes, Fraud Guard, and delivery to the countries you serve. Test delivery to a real Lebanese phone before rollout. [Twilio Verify SMS](https://www.twilio.com/docs/verify/sms) · [Twilio Verify geographic permissions](https://www.twilio.com/docs/verify/verify-geo-permissions)
+4. Deploy the script as a web app executed as **Me**, available to **Anyone** where your Workspace permits it. Use its `/exec` URL for the website server. With the gateway key configured, the script serves the JSON data API. Staff use `/admin/` and customers use `/` on the website. [Apps Script Web Apps](https://developers.google.com/apps-script/guides/web)
+5. Run `node scripts/serve.mjs` on a Node.js host with HTTPS and these server-only environment variables. GitHub Pages and the local server without these settings provide a browser preview.
 
 | Script property | Value |
 | --- | --- |
 | `SPREADSHEET_ID` | The ID between `/d/` and `/edit` in the converted workbook URL |
-| `STAFF_EMAILS` | Comma-separated Google account emails for approved staff |
+| `STAFF_EMAILS` | Comma-separated Google accounts for direct script-owner access |
+| `BARRAK_GATEWAY_KEY` | A random secret of at least 32 characters shared with the website server |
 | `TWILIO_API_KEY` | API key SID used for Twilio Verify |
 | `TWILIO_API_SECRET` | The API key secret |
 | `TWILIO_VERIFY_SERVICE_SID` | The Verify service SID |
+
+| Website server variable | Value |
+| --- | --- |
+| `BARRAK_APPS_SCRIPT_URL` | The Apps Script web app's `/exec` URL |
+| `BARRAK_GATEWAY_KEY` | The same private value configured in Script Properties |
+| `BARRAK_STAFF_ACCESS` | A separate, long random access code for the cashier sign-in |
+| `BARRAK_SITE_ORIGIN` | The HTTPS website origin, without a path or trailing slash. A loopback HTTP origin works for testing. |
+| `BARRAK_HOST`, `BARRAK_PORT` | Optional listener address and port, defaulting to `127.0.0.1:3000` |
+
+The website forwards requests to Apps Script using the server-only key. Cashiers sign in on the website. Customers verify their phone by SMS. The points balance and pickup history stay with the phone number in Sheets after sessions expire. The open storefront and staff pickup queue refresh about every eight seconds and on return to the page.
 
 In **Catalog → Add item**, enter a name and category and optionally choose a photo from your device. Click an existing item's photo to upload a replacement or remove the current photo. Files can be JPEG, PNG, or WebP and up to 15 MB. The browser resizes catalog photos for the dashboard. Preview uploads are saved in the current browser.
 
@@ -49,7 +65,7 @@ The Apps Script photo function stores uploads in a private **Barrak Item Photos*
 | `Customers` | Normalized international phone number stored as text, first and last names, and the most recent SMS verification time. Counter sales can create a phone-only record that is filled in at verified sign-in. |
 | `Merged Items` and `Categories` | Existing catalog. Apps Script resolves selected items and quantities against it. |
 | `Orders` | Stable request ID, status, a snapshot of the items and quantities, order kind, phone and name at order time, estimated or earned points, redeemed points, and timestamps. The first four legacy columns keep their positions. |
-| `LoyaltyLedger` | Point credits and deductions with a unique event key, order ID, phone, amount, reason, and timestamp. Posted entries determine the available balance. |
+| `LoyaltyLedger` | Point credits and deductions with a unique event key, phone, amount, reason, and timestamp. The existing `OrderID` column holds the transaction ID for standalone redemptions. Posted entries determine the available balance. The redemption code on the receipt identifies the deduction. |
 
 The same Apps Script project uses a single script lock for order and point changes. The Sheet batch commits the order and linked points event together. Repeating the same completion or redemption request returns the saved result. Staff see active orders before completed orders, and the storefront refreshes balances and activity while open. SMS sessions use Apps Script cache and may require a fresh sign-in when a session expires. [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service) · [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch) · [Apps Script Cache](https://developers.google.com/apps-script/reference/cache/cache)
 
