@@ -123,7 +123,7 @@
 .order-delete-button { --bs-btn-color: var(--brand-red-dark); }
 .edit-line-quantity { width: 68px; }
 .edit-order-line > span { min-width: 0; overflow-wrap: anywhere; }
-.customer-account { max-width: 720px; }
+.customer-account, .exchange-rate-view { max-width: 720px; }
 .customer-metadata { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; margin-top: 10px; border-bottom: 1px solid var(--line); }
 .customer-metadata > div { min-width: 0; overflow-wrap: anywhere; }
 .redemption-form { margin-top: 14px; }

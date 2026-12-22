@@ -11,12 +11,13 @@ function doPost(event) {
     }
     if (!Array.isArray(args)) return gatewayResponse_({ error: 'Invalid request.' });
     const customerActions = {
-      sendCustomerCode, verifyCustomerCode, endCustomerSession, getCustomerDashboard,
-      getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto
+      sendCustomerCode, verifyCustomerCode, endCustomerSession, getCustomerSession, getCustomerDashboard,
+      getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto, getCustomerVisits, recordCustomerVisit
     };
     const staffActions = {
-      getDashboard, getStaffOrders, createItem, saveItemPhoto, getItemPhoto, lookupCustomer,
-      completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder
+      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPhoto, getItemPhoto, lookupCustomer,
+      completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
+      getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift
     };
     const methodIsStaff = Object.prototype.hasOwnProperty.call(staffActions, method);
     if ((!methodIsStaff && !Object.prototype.hasOwnProperty.call(customerActions, method)) ||

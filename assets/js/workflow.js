@@ -102,6 +102,68 @@ const BARRAK = (() => {
     return value;
   }
 
+  function validateExchangeRateChange(rate, current, expected) {
+    if (!Number.isFinite(rate) || rate <= 0 || rate > Number.MAX_SAFE_INTEGER) {
+      throw new Error('Enter a positive LBP-per-USD exchange rate.');
+    }
+    if (rate !== current && current !== expected) {
+      throw new Error('The exchange rate changed. Review the current rate and try again.');
+    }
+  }
+
+  function visitProgram(request) {
+    const gift = String(request?.gift ?? '').trim();
+    const target = request?.target;
+    if (!Number.isSafeInteger(target) || target < 1) throw new Error('Enter a whole number of visits greater than zero.');
+    if (!gift || gift.length > 120) throw new Error('Enter a gift or promotion of up to 120 characters.');
+    return { gift, target };
+  }
+
+  function visitProgress(events, program) {
+    let count = 0;
+    let used = 0;
+    let giftsGiven = 0;
+    for (const event of events) {
+      if (event.type === 'visit') count += 1;
+      if (event.type === 'gift') {
+        used += event.visitsUsed;
+        giftsGiven += 1;
+      }
+    }
+    const available = Math.max(0, count - used);
+    return { count, used, giftsGiven, available, gift: program?.gift || '', target: program?.target || 0,
+      ready: Boolean(program && available >= program.target) };
+  }
+
+  function visitGift(events, program, request) {
+    const id = requireRecordId(request?.id);
+    const phone = requirePhone(request?.phone);
+    const existing = events.find(event => event.id === id);
+    if (existing) {
+      if (existing.type !== 'gift' || existing.phone !== phone) throw new Error('This gift request has already been used.');
+      return existing;
+    }
+    const progress = visitProgress(events.filter(event => event.phone === phone), program);
+    if (!progress.ready) throw new Error('This customer has not earned a visit gift yet.');
+    if (request.used !== progress.used || request.target !== progress.target || request.gift !== progress.gift) {
+      throw new Error('The gift or visit count changed. Refresh the customer list and try again.');
+    }
+    return { id, phone, type: 'gift', day: '', recordedAt: new Date().toISOString(), gift: progress.gift, visitsUsed: progress.target };
+  }
+
+  function visitCustomers(profiles, events, program) {
+    const people = new Map(profiles.map(profile => [profile.phone, profile]));
+    const byPhone = new Map();
+    for (const event of events) {
+      if (!byPhone.has(event.phone)) byPhone.set(event.phone, []);
+      byPhone.get(event.phone).push(event);
+      if (!people.has(event.phone)) people.set(event.phone, { phone: event.phone });
+    }
+    return Array.from(people.values(), profile => ({
+      ...profile, ...visitProgress(byPhone.get(profile.phone) || [], program)
+    }));
+  }
+
   function requireRecordId(value) {
     const id = String(value ?? '').trim();
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid record ID.');
@@ -121,5 +183,6 @@ const BARRAK = (() => {
 
   return { pointsPerItem, maxQuantity, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
     orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, orderLines, earnedPoints, revisePickupOrder,
-    requirePointsAmount, requireRecordId, linkCounterSale };
+    requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
+    visitProgram, visitProgress, visitGift, visitCustomers };
 })();

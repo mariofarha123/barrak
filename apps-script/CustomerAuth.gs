@@ -50,6 +50,14 @@ function endCustomerSession(token) {
   if (validSessionToken_(token)) CacheService.getScriptCache().remove(`session:${token}`);
 }
 
+function getCustomerSession(token) {
+  const phone = sessionPhone_(token);
+  const profile = findCustomer_(openBook_(), phone)?.profile;
+  if (!profile?.verified) throw new Error('Your session expired. Sign in again.');
+  const { firstName, lastName } = profile;
+  return { phone, firstName, lastName };
+}
+
 function sessionPhone_(token) {
   const phone = validSessionToken_(token) && CacheService.getScriptCache().get(`session:${token}`);
   if (!phone) throw new Error('Your session expired. Sign in again.');

@@ -23,6 +23,8 @@ The preview stores orders and points in one browser profile, with sign-in by pho
 
 Customers can browse their saved orders under **My orders**. Staff can look up a phone number in **Customers** to see that number’s order history alongside its points balance. Both views let you load older entries.
 
+Staff set a visit target and gift in **Shop visits**, then download the counter QR from the hosted site or upload a QR image that opens the same check-in link. A customer opens the QR with their phone camera. An active sign-in in the same browser records the visit immediately, and other customers sign in first. Each phone number gets one check-in per Beirut calendar day. The customer sees progress under **Your points**. **Shop visits** lists lifetime visit counts. Marking a gift given uses the required visit stamps and keeps the lifetime count. Use the published site to generate the QR for phones on other devices.
+
 Barrak awards 10 points per item when a pickup is collected or when a phone number is credited for a completed counter sale. The rate lives in `assets/js/workflow.js` and is included in the Apps Script bundle. Cancelling a pending pickup clears its estimated points. Deleting a finished order removes it from the order list and preserves the completed points entry. Older preview reward claims can still be collected or cancelled by staff.
 
 Only available points can be redeemed. The cashier can reopen the same phone lookup after a lost confirmation to retrieve the receipt or retry the original deduction. The system checks the balance again when staff confirm the deduction.
@@ -52,7 +54,9 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 | `BARRAK_SITE_ORIGIN` | The HTTPS website origin, without a path or trailing slash. A loopback HTTP origin works for testing. |
 | `BARRAK_HOST`, `BARRAK_PORT` | Optional listener address and port, defaulting to `127.0.0.1:3000` |
 
-The website forwards requests to Apps Script using the server-only key. Cashiers sign in on the website. Customers verify their phone by SMS. The points balance and pickup history stay with the phone number in Sheets after sessions expire. The open storefront and staff pickup queue refresh about every eight seconds and on return to the page.
+The website forwards requests to Apps Script using the server-only key. Cashiers sign in on the website. Customers verify their phone by SMS. The points balance and pickup history stay with the phone number in Sheets after sessions expire. The open storefront, staff pickup queue, and open customer lookup refresh about every eight seconds and on return to the page. The lookup and storefront show available points and pending pickup points separately.
+
+The customer menu and cashier catalog use the `Buy` column in `Merged Items` for USD selling prices. Staff can save a shared LBP-per-USD rate in **Exchange rate**. Google Sheets stores it in the **Exchange Rate** tab. Before the first save, each item uses its `BlackRate` from `Merged Items`. The browser preview saves rate changes in the current browser profile.
 
 In **Catalog → Add item**, enter a name and category and optionally choose a photo from your device. Click an existing item's photo to upload a replacement or remove the current photo. Files can be JPEG, PNG, or WebP and up to 15 MB. The browser resizes catalog photos for the dashboard. Preview uploads are saved in the current browser.
 

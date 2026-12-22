@@ -7,13 +7,14 @@
   const customerHistoryPageSize = 12;
   let pageSize = rowsPerPage;
   const number = new Intl.NumberFormat('en');
+  const rateNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 20 });
   const date = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Beirut'
   });
   const state = {
     catalog: [], categories: [], orders: [], draft: new Map(),
     page: 1, loaded: false, loading: false, saving: false,
-    requestId: null, photoItem: null, activeOrder: null
+    requestId: null, photoItem: null, activeOrder: null, exchangeRate: null
   };
 
   const search = byId('search');
@@ -25,6 +26,12 @@
   const orderFilters = barrakCatalog.filters(byId('order-filter'), renderOrders);
   const sort = byId('sort');
   const grid = byId('item-grid');
+  const exchangeRateForm = byId('exchange-rate-form');
+  const exchangeRateInput = byId('lbp-exchange-rate');
+  const saveExchangeRateButton = byId('save-exchange-rate');
+  let exchangeRateDraft;
+  let savingExchangeRate = false;
+  let exchangeRateVersion = 0;
   const addItemForm = byId('add-item-form');
   const addItemDialog = byId('add-item-modal');
   const addItemModal = bootstrap.Modal.getOrCreateInstance(addItemDialog);
@@ -67,6 +74,7 @@
   let orderEdit;
   const lookupForm = byId('customer-search');
   const lookupPhone = barrakPhone.field(byId('lookup-phone-fields'));
+  const customersView = byId('customers-view');
   const rewardPoints = byId('reward-points');
   const redemptionForm = byId('cashier-redemption');
   const redemptionStorageKey = 'barrak-pending-redemption:';
@@ -76,6 +84,7 @@
   let customerHistoryLimit = customerHistoryPageSize;
   let redemption;
   let redeeming = false;
+  let refreshingLoyalty = false;
   let refreshingOrders = false;
   let queueVersion = 0;
   const photoObserver = barrakCatalog.photos(data.photoSource);
@@ -113,8 +122,10 @@
     const catalog = view === 'catalog';
     byId('catalog-view').hidden = !catalog;
     byId('orders-view').hidden = view !== 'orders';
-    byId('customers-view').hidden = view !== 'customers';
-    const label = { catalog: 'Catalog', orders: 'Orders', customers: 'Customers' }[view];
+    customersView.hidden = view !== 'customers';
+    byId('exchange-rate-view').hidden = view !== 'exchange-rate';
+    byId('visits-view').hidden = view !== 'visits';
+    const label = { catalog: 'Catalog', orders: 'Orders', customers: 'Customers', 'exchange-rate': 'Exchange rate', visits: 'Shop visits' }[view];
     byId('page-title').textContent = catalog ? 'Menu catalog' : label;
     byId('page-crumb').textContent = label;
     byId('catalog-stats').hidden = !catalog;
@@ -129,6 +140,12 @@
       byId('page-title').focus();
     }
     if (view === 'orders' && state.loaded) refreshOrders();
+    if (view === 'customers') refreshLoyaltyCustomer();
+    if (view === 'visits') barrakVisits.load();
+    if (view === 'exchange-rate') {
+      renderExchangeRate();
+      if (state.loaded) refreshOrders();
+    }
   }
 
   function fillCategories() {
@@ -165,7 +182,7 @@
     card.querySelector('.item-category').textContent = item.categoryName;
     card.querySelector('.item-name').textContent = item.name;
     card.querySelector('.item-code').textContent = `#${item.id}`;
-    barrakCatalog.showPrice(card, item);
+    barrakCatalog.showPrice(card, item, state.exchangeRate);
     const add = card.querySelector('.item-add');
     add.dataset.itemId = item.id;
     const quantity = state.draft.get(item.id)?.quantity;
@@ -531,17 +548,20 @@
   }
 
   async function load() {
+    const rateVersion = exchangeRateVersion;
     state.loading = true;
     byId('refresh').disabled = true;
     addItemButton.disabled = true;
     byId('catalog-view').setAttribute('aria-busy', 'true');
     renderDraft();
+    renderExchangeRate();
     message('load-error');
     try {
       const result = await data.load();
       state.catalog = result.items;
       state.categories = result.categories;
       state.orders = result.orders;
+      if (rateVersion === exchangeRateVersion) setDisplayedExchangeRate(result.exchangeRate);
       state.loaded = true;
       for (const control of [search, sort]) control.disabled = false;
       fillCategories();
@@ -560,6 +580,52 @@
       addItemButton.disabled = !state.loaded || !state.categories.length;
       byId('catalog-view').setAttribute('aria-busy', 'false');
       renderDraft();
+      renderExchangeRate();
+    }
+  }
+
+  function setDisplayedExchangeRate(rate) {
+    if (rate === undefined || rate === state.exchangeRate) return false;
+    state.exchangeRate = rate;
+    exchangeRateVersion += 1;
+    return true;
+  }
+
+  function renderExchangeRate() {
+    const itemRates = new Set(state.catalog.filter(item => item.currency === 'USD').map(item => item.lbpPerUsd));
+    const rate = state.exchangeRate ?? (itemRates.size === 1 ? itemRates.values().next().value : null);
+    let caption = state.loading ? 'Loading…' : 'No rate set';
+    if (rate) caption = `1 USD = ${rateNumber.format(rate)} LBP`;
+    else if (itemRates.size > 1) caption = 'Rates vary by item';
+    const current = byId('current-exchange-rate');
+    if (current.textContent !== caption) current.textContent = caption;
+    if (!exchangeRateDraft) exchangeRateInput.value = rate ?? '';
+    exchangeRateInput.disabled = saveExchangeRateButton.disabled = !state.loaded || state.loading || savingExchangeRate;
+    saveExchangeRateButton.textContent = savingExchangeRate ? 'Saving…' : 'Save exchange rate';
+  }
+
+  async function saveExchangeRate(event) {
+    event.preventDefault();
+    if (saveExchangeRateButton.disabled) return;
+    const rate = exchangeRateInput.valueAsNumber;
+    const expected = exchangeRateDraft ? exchangeRateDraft.expected : state.exchangeRate;
+    savingExchangeRate = true;
+    renderExchangeRate();
+    message('exchange-rate-feedback');
+    let saved = false;
+    try {
+      BARRAK.validateExchangeRateChange(rate, state.exchangeRate, expected);
+      setDisplayedExchangeRate(await data.saveExchangeRate(rate, expected));
+      renderCatalog();
+      message('exchange-rate-feedback', `Saved 1 USD = ${rateNumber.format(rate)} LBP.`);
+      saved = true;
+    } catch (error) {
+      message('exchange-rate-feedback', errorText(error));
+    } finally {
+      savingExchangeRate = false;
+      exchangeRateDraft = undefined;
+      renderExchangeRate();
+      if (!saved) refreshOrders();
     }
   }
 
@@ -715,7 +781,9 @@
     byId('customer-metadata').hidden = false;
     byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No customer account';
     byId('customer-number').textContent = result.phone;
-    byId('customer-balance').textContent = number.format(result.balance);
+    const balance = number.format(result.balance);
+    if (byId('customer-balance').textContent !== balance) byId('customer-balance').textContent = balance;
+    message('customer-pending', result.pending ? `+${number.format(result.pending)} pending points` : '');
     redemptionForm.hidden = !redemption && (!result.profile || result.balance < 1);
     rewardPoints.max = result.balance;
     renderCustomerOrders(result.orders || []);
@@ -782,6 +850,28 @@
     }
   }
 
+  async function refreshLoyaltyCustomer() {
+    const current = loyaltyCustomer;
+    if (!current || customersView.hidden || refreshingLoyalty || redemption || redeeming) return;
+    refreshingLoyalty = true;
+    try {
+      const result = await data.lookupCustomer(current.phone);
+      if (loyaltyCustomer !== current || redemption || redeeming) return;
+      if (JSON.stringify(result) !== JSON.stringify(current)) showLoyaltyCustomer(result);
+      message('customer-sync-error');
+    } catch {
+      if (loyaltyCustomer === current) message('customer-sync-error', 'Points could not refresh. Showing the last loaded balance.');
+    } finally {
+      refreshingLoyalty = false;
+    }
+  }
+
+  function refreshDashboard() {
+    refreshOrders();
+    refreshLoyaltyCustomer();
+    barrakVisits.load();
+  }
+
   function reviewRedemption(event) {
     event.preventDefault();
     if (!loyaltyCustomer || redemption) return;
@@ -842,9 +932,14 @@
   async function refreshOrders() {
     if (refreshingOrders || state.loading || state.saving || orderChangePending || redeeming) return;
     const version = queueVersion;
+    const rateVersion = exchangeRateVersion;
     refreshingOrders = true;
     try {
-      const orders = await data.listOrders();
+      const { orders, exchangeRate } = await data.loadStaffActivity();
+      if (!savingExchangeRate && rateVersion === exchangeRateVersion && setDisplayedExchangeRate(exchangeRate)) {
+        renderExchangeRate();
+        renderCatalog();
+      }
       if (version === queueVersion && !orderChangePending && !state.saving && !redeeming &&
           JSON.stringify(orders) !== JSON.stringify(state.orders)) {
         state.orders = orders;
@@ -928,6 +1023,7 @@
     byId('redemption-receipts').replaceChildren();
     redemptionForm.hidden = true;
     message('customer-feedback');
+    message('customer-sync-error');
   }
   lookupPhone.input.addEventListener('input', clearLoyaltyLookup);
   lookupPhone.country.addEventListener('change', clearLoyaltyLookup);
@@ -947,9 +1043,19 @@
     redemption = undefined;
     showRedemptionReview();
     rewardPoints.focus();
+    refreshLoyaltyCustomer();
   });
   byId('confirm-redemption').addEventListener('click', confirmRedemption);
-  byId('refresh').addEventListener('click', load);
+  byId('refresh').addEventListener('click', () => {
+    load();
+    refreshLoyaltyCustomer();
+    barrakVisits.load();
+  });
+  exchangeRateForm.addEventListener('input', () => {
+    exchangeRateDraft ??= { expected: state.exchangeRate };
+    message('exchange-rate-feedback');
+  });
+  exchangeRateForm.addEventListener('submit', saveExchangeRate);
   addItemButton.addEventListener('click', openAddItem);
   addItemForm.addEventListener('submit', addItem);
   addItemForm.addEventListener('input', () => { itemRequestId = undefined; });
@@ -1129,10 +1235,12 @@
       window.addEventListener('barrak-staff-expired', () => location.reload(), { once: true });
     }
     byId('source-name').textContent = data.source;
-    data.onPreviewChange(refreshOrders);
+    data.onPreviewChange(refreshDashboard);
     if (data.live) {
-      window.setInterval(() => { if (!document.hidden) refreshOrders(); }, 8000);
-      window.addEventListener('focus', refreshOrders);
+      const refreshWhenVisible = () => { if (!document.hidden) refreshDashboard(); };
+      window.setInterval(refreshWhenVisible, 8000);
+      window.addEventListener('focus', refreshWhenVisible);
+      document.addEventListener('visibilitychange', refreshWhenVisible);
     }
     load();
   }

@@ -4,10 +4,12 @@
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
   const sessionKey = 'barrak-customer-phone';
+  const previewSessionKey = 'barrak-preview-sign-in';
   const liveSessionKey = 'barrak-customer-session';
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   let workbook;
+  let gatewaySession;
 
   function callGoogle(method, ...args) {
     if (gateway) return websiteRequest(method, ...args);
@@ -33,6 +35,8 @@
   function previewState() {
     return {
       images: {}, orders: [], redemptions: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
+      exchangeRate: null,
+      visitProgram: null, visitEvents: [],
       ...JSON.parse(localStorage.getItem(previewKey))
     };
   }
@@ -53,7 +57,7 @@
     const items = [...workbook.items, ...state.createdItems.map(entry => entry.item)]
       .sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId))
       .map(item => ({ ...item, imageUrl: state.images[item.id] ?? item.imageUrl }));
-    return { categories, items };
+    return { categories, items, exchangeRate: state.exchangeRate };
   }
 
   async function loadWorkbook() {
@@ -73,7 +77,20 @@
   }
 
   function liveSession() {
-    return JSON.parse(sessionStorage.getItem(liveSessionKey));
+    return gatewaySession || JSON.parse(sessionStorage.getItem(liveSessionKey));
+  }
+
+  function customerSessionId() {
+    return liveSession()?.id || liveSession()?.token || '';
+  }
+
+  async function resumeCustomer() {
+    if (gateway) gatewaySession = await websiteRequest('getCustomerSession');
+    if (!bridge && !sessionStorage.getItem(sessionKey)) {
+      const phone = localStorage.getItem(previewSessionKey);
+      if (phone && previewState().customers[phone]) sessionStorage.setItem(sessionKey, phone);
+    }
+    return currentCustomer();
   }
 
   function currentCustomer(state) {
@@ -93,22 +110,28 @@
     const profile = { firstName, lastName, phone };
     await updatePreview(state => { state.customers[phone] = profile; });
     sessionStorage.setItem(sessionKey, phone);
+    localStorage.setItem(previewSessionKey, phone);
     return profile;
   }
 
   async function verifyCustomer(challenge, code) {
     const session = await callGoogle('verifyCustomerCode', challenge, code);
-    sessionStorage.setItem(liveSessionKey, JSON.stringify(session));
+    if (gateway) {
+      gatewaySession = session;
+      sessionStorage.removeItem(liveSessionKey);
+    } else sessionStorage.setItem(liveSessionKey, JSON.stringify(session));
     return session.profile;
   }
 
   function signOutCustomer() {
     if (bridge) {
-      const token = liveSession()?.token;
+      const token = customerSessionId();
+      gatewaySession = undefined;
       sessionStorage.removeItem(liveSessionKey);
       if (token) callGoogle('endCustomerSession', token).catch(() => {});
       return;
     }
+    if (localStorage.getItem(previewSessionKey) === sessionStorage.getItem(sessionKey)) localStorage.removeItem(previewSessionKey);
     sessionStorage.removeItem(sessionKey);
   }
 
@@ -133,7 +156,7 @@
   }
 
   async function loadShop() {
-    if (bridge) return callGoogle('getCustomerDashboard', liveSession()?.token || '');
+    if (bridge) return callGoogle('getCustomerDashboard', customerSessionId());
     await loadWorkbook();
     const state = previewState();
     const customer = currentCustomer(state);
@@ -142,16 +165,94 @@
   }
 
   async function loadActivity() {
-    if (bridge) return callGoogle('getCustomerActivity', liveSession()?.token || '');
+    if (bridge) return callGoogle('getCustomerActivity', customerSessionId());
     const state = previewState();
     const customer = currentCustomer(state);
     if (!customer) throw new Error('Sign in to continue.');
-    return customerActivity(state, customer.phone);
+    return { ...customerActivity(state, customer.phone), exchangeRate: state.exchangeRate };
   }
 
-  async function listOrders() {
-    if (bridge) return callGoogle('getStaffOrders');
-    return BARRAK.staffQueue(previewState().orders);
+  async function loadStaffActivity() {
+    if (bridge) {
+      const result = await callGoogle('getStaffOrders', true);
+      return Array.isArray(result) ? { orders: result } : result;
+    }
+    const state = previewState();
+    return { orders: BARRAK.staffQueue(state.orders), exchangeRate: state.exchangeRate };
+  }
+
+  async function saveExchangeRate(rate, expected) {
+    if (bridge) return callGoogle('saveExchangeRate', rate, expected);
+    return updatePreview(state => {
+      BARRAK.validateExchangeRateChange(rate, state.exchangeRate, expected);
+      state.exchangeRate = rate;
+      return rate;
+    });
+  }
+
+  async function loadVisitDashboard() {
+    if (bridge) return callGoogle('getVisitDashboard');
+    const { customers, visitProgram, visitEvents } = previewState();
+    return { program: visitProgram, customers: BARRAK.visitCustomers(Object.values(customers), visitEvents, visitProgram) };
+  }
+
+  async function saveVisitProgram(request) {
+    if (bridge) return callGoogle('saveVisitProgram', request);
+    const details = BARRAK.visitProgram(request);
+    return updatePreview(state => {
+      state.visitProgram = { ...state.visitProgram, code: state.visitProgram?.code || crypto.randomUUID(), ...details };
+      return state.visitProgram;
+    });
+  }
+
+  async function saveVisitQr(file, validate) {
+    const id = crypto.randomUUID();
+    const photo = await preparePhoto(file, true);
+    await validate(photo);
+    if (bridge) return callGoogle('saveVisitQr', id, await encodePhoto(photo));
+    const qrImage = await savePreviewPhoto(id, photo);
+    return updatePreview(state => {
+      if (!state.visitProgram) throw new Error('Save a visit reward before uploading a QR.');
+      state.visitProgram.qrImage = qrImage;
+      return state.visitProgram;
+    });
+  }
+
+  async function loadCustomerVisits() {
+    if (bridge) return callGoogle('getCustomerVisits', customerSessionId());
+    const state = previewState();
+    const phone = currentCustomer(state)?.phone;
+    if (!phone) throw new Error('Sign in to see your visits.');
+    return BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), state.visitProgram);
+  }
+
+  async function recordCustomerVisit(code) {
+    if (bridge) return callGoogle('recordCustomerVisit', customerSessionId(), code);
+    return updatePreview(state => {
+      const phone = currentCustomer(state)?.phone;
+      if (!phone) throw new Error('Sign in to record your visit.');
+      const program = state.visitProgram;
+      if (!program || program.code !== code) throw new Error('This shop QR code is unavailable. Ask the cashier for the current code.');
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat('en', {
+        timeZone: 'Asia/Beirut', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(now);
+      const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+      const day = `${date.year}-${date.month}-${date.day}`;
+      const id = `visit:${phone}:${day}`;
+      const recorded = !state.visitEvents.some(event => event.id === id);
+      if (recorded) state.visitEvents.push({ id, phone, type: 'visit', day, recordedAt: now.toISOString() });
+      return { ...BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), program), recorded };
+    });
+  }
+
+  async function redeemVisitGift(request) {
+    if (bridge) return callGoogle('redeemVisitGift', request);
+    return updatePreview(state => {
+      const gift = BARRAK.visitGift(state.visitEvents, state.visitProgram, request);
+      if (!state.visitEvents.some(event => event.id === gift.id)) state.visitEvents.push(gift);
+      return gift;
+    });
   }
 
   async function createItem(request, file) {
@@ -192,8 +293,10 @@
     });
   }
 
-  async function preparePhoto(file) {
-    if (!photoTypes.has(file.type) || !file.size) throw new Error('Choose a JPEG, PNG, or WebP image.');
+  async function preparePhoto(file, qr = false) {
+    if ((!photoTypes.has(file.type) && !(qr && file.type === 'image/gif')) || !file.size) {
+      throw new Error(qr ? 'Choose a PNG, JPEG, WebP, or GIF image.' : 'Choose a JPEG, PNG, or WebP image.');
+    }
     if (file.size > 15 * 1024 * 1024) throw new Error('Choose an image up to 15 MB.');
 
     let bitmap;
@@ -208,7 +311,7 @@
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+      const type = qr ? 'image/png' : file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
       const photo = await new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
       if (!photo || photo.size > 1536 * 1024) throw new Error('Choose a smaller image.');
       return photo;
@@ -264,7 +367,7 @@
     const match = photoRefPattern.exec(reference);
     if (!match) return imageLink(reference);
     if (bridge) return customer
-      ? callGoogle('getCustomerItemPhoto', liveSession()?.token || '', reference)
+      ? callGoogle('getCustomerItemPhoto', customerSessionId(), reference)
       : callGoogle('getItemPhoto', reference);
 
     const photo = await previewPhotoStore('readonly', photos => photos.get(match[1]));
@@ -302,7 +405,7 @@
   }
 
   async function placeCustomerOrder(request) {
-    if (bridge) return callGoogle('placeCustomerOrder', liveSession()?.token || '', request);
+    if (bridge) return callGoogle('placeCustomerOrder', customerSessionId(), request);
     const phone = currentCustomer()?.phone;
     if (!phone) throw new Error('Sign in before placing an order.');
     return savePreviewOrder(request, 'customer', phone);
@@ -437,13 +540,21 @@
     signInStaff: password => websiteRequest('signInStaff', password),
     signOutStaff: () => websiteRequest('signOutStaff'),
     currentCustomer,
+    resumeCustomer,
     signInCustomer,
     verifyCustomer,
     signOutCustomer,
     load,
     loadShop,
     loadActivity,
-    listOrders,
+    loadStaffActivity,
+    saveExchangeRate,
+    loadVisitDashboard,
+    saveVisitProgram,
+    saveVisitQr,
+    loadCustomerVisits,
+    recordCustomerVisit,
+    redeemVisitGift,
     createItem,
     savePhoto,
     lookupCustomer,

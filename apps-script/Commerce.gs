@@ -3,9 +3,11 @@ const CUSTOMER_HEADERS = ['Phone', 'FirstName', 'LastName', 'VerifiedAt'];
 const LEDGER_HEADERS = ['EventID', 'Phone', 'OrderID', 'PointsDelta', 'Reason', 'RecordedAt'];
 const REDEMPTION_REASON = 'redemption';
 
-function getStaffOrders() {
+function getStaffOrders(includeExchangeRate) {
   requireStaff_();
-  return BARRAK.staffQueue(readOrders_(openBook_()));
+  const book = openBook_();
+  const orders = BARRAK.staffQueue(readOrders_(book));
+  return includeExchangeRate === true ? { orders, exchangeRate: readExchangeRate_(book) } : orders;
 }
 
 function getCustomerDashboard(token) {
@@ -15,13 +17,15 @@ function getCustomerDashboard(token) {
   return {
     categories,
     items,
+    exchangeRate: readExchangeRate_(book),
     ...withWriteLock_(() => customerActivity_(book, phone))
   };
 }
 
 function getCustomerActivity(token) {
   const phone = sessionPhone_(token);
-  return withWriteLock_(() => customerActivity_(openBook_(), phone));
+  const book = openBook_();
+  return { ...withWriteLock_(() => customerActivity_(book, phone)), exchangeRate: readExchangeRate_(book) };
 }
 
 function lookupCustomer(value) {

@@ -1,9 +1,21 @@
 const barrakCatalog = (() => {
-  function showPrice(card, { price, currency }) {
+  const formatLbp = new Intl.NumberFormat('en', {
+    style: 'currency', currency: 'LBP', currencyDisplay: 'code', maximumFractionDigits: 0
+  });
+
+  function showPrice(card, { price, currency, lbpPerUsd }, exchangeRate) {
     if (!Number.isFinite(price) || price < 0 || !/^[A-Z]{3}$/.test(currency)) return;
-    const label = card.querySelector('.item-price');
-    label.textContent = new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'code' }).format(price);
-    label.hidden = false;
+    card.querySelector('.item-price').textContent = new Intl.NumberFormat('en', {
+      style: 'currency', currency, currencyDisplay: 'code'
+    }).format(price);
+    card.querySelector('.item-prices').hidden = false;
+    const rate = exchangeRate ?? lbpPerUsd;
+    const equivalent = price * rate;
+    const label = card.querySelector('.item-price-lbp');
+    label.hidden = !(currency === 'USD' && rate > 0 && Number.isFinite(equivalent));
+    if (!label.hidden) {
+      label.textContent = formatLbp.format(equivalent);
+    }
   }
 
   function filters(container, onChange) {

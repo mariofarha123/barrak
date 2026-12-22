@@ -1,12 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const customerMethods = new Set([
-  'sendCustomerCode', 'verifyCustomerCode', 'endCustomerSession', 'getCustomerDashboard',
-  'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto'
+const customerSessionMethods = new Set([
+  'getCustomerSession', 'endCustomerSession', 'getCustomerDashboard',
+  'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto', 'getCustomerVisits', 'recordCustomerVisit'
 ]);
+const customerMethods = new Set(['sendCustomerCode', 'verifyCustomerCode', ...customerSessionMethods]);
 const staffMethods = new Set([
-  'getDashboard', 'getStaffOrders', 'createItem', 'saveItemPhoto', 'getItemPhoto', 'lookupCustomer',
-  'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder'
+  'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPhoto', 'getItemPhoto', 'lookupCustomer',
+  'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
+  'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift'
 ]);
 const maxBody = 2300000;
 const staffSessionSeconds = 8 * 60 * 60;
@@ -34,6 +36,10 @@ export function createWebsiteApi(env) {
 
   function cookie(token, age) {
     return `barrak_staff=${token}; Path=/api/barrak; HttpOnly; SameSite=Strict; Max-Age=${age}${secure}`;
+  }
+
+  function customerCookie(token, age) {
+    return `barrak_customer=${token}; Path=/api/barrak; HttpOnly; SameSite=Lax; Max-Age=${age}${secure}`;
   }
 
   function reply(response, status, body) {
@@ -96,6 +102,16 @@ export function createWebsiteApi(env) {
     const staff = staffMethods.has(method);
     if (staff && !staffSession) return reply(response, 401, { error: 'Sign in as staff to continue.' });
     if (!staff && !customerMethods.has(method)) return reply(response, 404, { error: 'This action is unavailable.' });
+    const customerToken = /(?:^|;\s*)barrak_customer=([a-f0-9-]{72})(?:;|$)/i.exec(request.headers.cookie || '')?.[1];
+    const customerSessionId = customerToken && digest(customerToken).toString('hex');
+    if (method === 'getCustomerSession' && !customerToken) return reply(response, 200, { result: null });
+    if (customerSessionMethods.has(method) && customerToken) {
+      if (method !== 'getCustomerSession' && args[0] !== customerSessionId) {
+        return reply(response, 200, { error: 'Your session expired. Sign in again.' });
+      }
+      args[0] = customerToken;
+      if (method === 'endCustomerSession') response.setHeader('Set-Cookie', customerCookie('', 0));
+    }
     if (method === 'sendCustomerCode') {
       if (now - smsWindow > 60000) {
         smsWindow = now;
@@ -121,6 +137,16 @@ export function createWebsiteApi(env) {
       if (!upstream.ok) throw new Error('Backend unavailable.');
       const body = await upstream.json();
       if (!body || (!Object.hasOwn(body, 'result') && !Object.hasOwn(body, 'error'))) throw new Error('Unexpected response.');
+      if (method === 'verifyCustomerCode' && body.result) {
+        const { token, profile } = body.result;
+        if (typeof token !== 'string' || !/^[a-f0-9-]{72}$/i.test(token) || !profile) throw new Error('Unexpected session.');
+        response.setHeader('Set-Cookie', customerCookie(token, 21600));
+        return reply(response, 200, { result: { id: digest(token).toString('hex'), profile } });
+      }
+      if (method === 'getCustomerSession') {
+        if (body.error === 'Your session expired. Sign in again.') return reply(response, 200, { result: null });
+        if (body.result) return reply(response, 200, { result: { id: customerSessionId, profile: body.result } });
+      }
       return reply(response, 200, body);
     } catch {
       return reply(response, 502, { error: 'The shop connection is temporarily unavailable. Try again.' });

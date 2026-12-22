@@ -44,6 +44,7 @@
           </div>
           <h1 class="page-title" id="sign-in-title">Sign in</h1>
           <p class="copy text-muted-brand sign-in-intro">Use your phone number to place a pickup order and check your rewards.</p>
+          <p class="text-small text-muted-brand" id="sign-in-visit" hidden>Sign in to record your shop visit.</p>
           <form id="sign-in-form">
             <fieldset id="sign-in-details">
             <div class="sign-in-names">
@@ -99,10 +100,12 @@
 
   <main class="shop-shell" id="shop-content" hidden>
     <p class="alert alert-danger text-small" id="shop-error" role="alert" hidden></p>
+    <p class="alert tone-sage text-small my-2" id="visit-checkin-feedback" role="status" hidden></p>
     <div class="visually-hidden" id="shop-announcement" role="status" aria-atomic="true"></div>
     <section class="shop-section shop-menu" id="menu" aria-labelledby="shop-title">
       <div class="shop-menu-heading">
         <div>
+          <p class="shop-customer-name text-small text-muted-brand fw-bold mb-1" id="shop-customer-name" dir="auto" hidden></p>
           <h1 class="section-title" id="shop-title" tabindex="-1">Pickup menu</h1>
           <p class="text-small text-muted-brand mb-0"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar</p>
         </div>
@@ -169,7 +172,10 @@
         <div class="menu-card-details">
           <p class="text-small menu-card-category"></p>
           <h3 class="subtitle menu-card-name"></h3>
-          <p class="item-price text-small fw-bold mt-1 mb-0" hidden></p>
+          <p class="item-prices text-small mt-1 mb-0" hidden>
+            <strong class="item-price"></strong>
+            <span class="item-price-lbp text-muted-brand" hidden></span>
+          </p>
         </div>
         <div class="menu-card-controls">
           <button class="btn btn-soft menu-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add</button>
@@ -204,6 +210,12 @@
       <p class="copy" id="points-rule"></p>
       <p class="copy">Give the cashier your phone number to redeem points in store.</p>
       <a class="btn btn-soft" id="points-activity" href="#activity">View order activity</a>
+      <section class="border-top mt-3 pt-3" id="shop-visits" aria-labelledby="shop-visits-title" hidden>
+        <h3 class="subtitle" id="shop-visits-title">Visit rewards</h3>
+        <p class="text-small fw-bold mb-2" id="shop-visit-count"></p>
+        <p class="text-small mb-2" id="shop-visit-progress"></p>
+        <p class="text-small text-muted-brand mb-0">Scan the shop QR with your phone camera at the counter. One check-in counts per day.</p>
+      </section>
     </div>
   </aside>
 

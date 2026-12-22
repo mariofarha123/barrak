@@ -48,6 +48,12 @@
         <button class="nav-link" type="button" data-view="customers">
           <i class="bi bi-person" aria-hidden="true"></i> Customers
         </button>
+        <button class="nav-link" type="button" data-view="exchange-rate">
+          <i class="bi bi-currency-exchange" aria-hidden="true"></i> Exchange rate
+        </button>
+        <button class="nav-link" type="button" data-view="visits">
+          <i class="bi bi-qr-code" aria-hidden="true"></i> Shop visits
+        </button>
       </nav>
     </aside>
 
@@ -200,9 +206,11 @@
               </div>
               <div class="text-end">
                 <p class="text-small text-muted-brand mb-0">Available points</p>
-                <strong class="section-title" id="customer-balance"></strong>
+                <strong class="section-title" id="customer-balance" aria-live="polite"></strong>
+                <p class="text-small text-muted-brand mb-0" id="customer-pending" hidden></p>
               </div>
             </div>
+            <p class="text-small text-muted-brand mt-2 mb-0" id="customer-sync-error" role="status" hidden></p>
             <form class="redemption-form" id="cashier-redemption" hidden>
               <label class="form-label" for="reward-points">Points to redeem</label>
               <input class="form-control redemption-amount" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
@@ -226,6 +234,69 @@
             </section>
           </div>
         </section>
+        <section class="card exchange-rate-view" id="exchange-rate-view" aria-label="USD to LBP exchange rate" hidden>
+          <div class="card-body">
+            <p class="text-small text-muted-brand mb-1">Current rate</p>
+            <p class="section-title mb-3" id="current-exchange-rate" aria-live="polite">Loading…</p>
+            <form id="exchange-rate-form">
+              <label class="form-label" for="lbp-exchange-rate">LBP per 1 USD</label>
+              <input class="form-control" id="lbp-exchange-rate" type="number" inputmode="decimal" min="0" step="any" aria-describedby="exchange-rate-help" required disabled>
+              <p class="text-small text-muted-brand mt-2 mb-3" id="exchange-rate-help">Applies to LBP prices on the customer menu and cashier catalog.</p>
+              <button class="btn btn-brand" id="save-exchange-rate" type="submit" disabled>Save exchange rate</button>
+              <p class="text-small order-message" id="exchange-rate-feedback" role="status" hidden></p>
+            </form>
+          </div>
+        </section>
+        <section id="visits-view" aria-label="Shop visits" hidden>
+          <div class="row g-3 mb-3">
+            <div class="col-xl-6">
+              <form class="card h-100" id="visit-program-form">
+                <div class="card-body">
+                  <h2 class="subtitle">Visit reward</h2>
+                  <label class="form-label mt-2" for="visit-target">Visits needed</label>
+                  <input class="form-control" id="visit-target" type="number" inputmode="numeric" min="1" step="1" value="7" required>
+                  <label class="form-label mt-3" for="visit-gift">Gift or promotion</label>
+                  <input class="form-control" id="visit-gift" type="text" maxlength="120" required>
+                  <button class="btn btn-brand mt-3" id="save-visit-program" type="submit" disabled>Save visit reward</button>
+                </div>
+              </form>
+            </div>
+            <div class="col-xl-6">
+              <section class="card h-100" aria-labelledby="visit-qr-title">
+                <div class="card-body">
+                  <h2 class="subtitle" id="visit-qr-title">Shop QR code</h2>
+                  <p class="text-small text-muted-brand mb-2" id="visit-qr-note">Save a visit reward to generate the QR code for the counter.</p>
+                  <div id="visit-qr-content" hidden>
+                    <div class="d-flex align-items-start gap-3 flex-wrap">
+                      <img id="visit-qr-image" width="144" height="144" alt="Barrak shop visit QR code" hidden>
+                      <a class="btn btn-soft" id="download-visit-qr" download="barrak-shop-visits.gif" hidden>Download QR</a>
+                    </div>
+                    <label class="form-label mt-2" for="visit-qr-link">Check-in link</label>
+                    <input class="form-control" id="visit-qr-link" type="url" readonly>
+                    <label class="form-label mt-3" for="visit-qr-upload">Upload your own QR image</label>
+                    <input class="form-control" id="visit-qr-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="visit-qr-upload-help">
+                    <p class="text-small text-muted-brand mt-2 mb-0" id="visit-qr-upload-help">Your QR image must open the check-in link above.</p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+          <p class="text-small order-message mb-3" id="visit-admin-feedback" role="status" hidden></p>
+          <section class="card" aria-labelledby="visit-customers-title">
+            <div class="card-header orders-heading">
+              <h2 class="subtitle mb-2" id="visit-customers-title">Customer visits</h2>
+              <label class="visually-hidden" for="visit-customer-search">Search customers by name or phone</label>
+              <input class="form-control" id="visit-customer-search" type="search" placeholder="Search by name or phone">
+            </div>
+            <div class="table-responsive">
+              <table class="table align-middle mb-0">
+                <thead><tr><th scope="col">Customer</th><th scope="col">Total visits</th><th scope="col">Gifts given</th><th scope="col">Current reward</th></tr></thead>
+                <tbody id="visit-customer-rows"></tbody>
+              </table>
+            </div>
+            <p class="text-small text-muted-brand m-3" id="visit-customers-empty">Loading customers…</p>
+          </section>
+        </section>
       </main>
     </div>
   </div>
@@ -241,7 +312,10 @@
           <div class="item-info">
             <h3 class="subtitle item-name mb-0"></h3>
             <p class="text-small item-meta"><span class="item-category"></span><span class="item-code"></span></p>
-            <p class="item-price text-small fw-bold mb-0" hidden></p>
+            <p class="item-prices text-small mb-0" hidden>
+              <strong class="item-price"></strong>
+              <span class="item-price-lbp text-muted-brand" hidden></span>
+            </p>
             <button class="btn btn-brand item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> <span>Add</span></button>
           </div>
     </article>
@@ -394,6 +468,9 @@
   <script src="../assets/js/phone.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/catalog.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+  <script src="../assets/js/admin-visits.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
 </html>

@@ -28,7 +28,7 @@ await Promise.all([
   rm(new URL('Admin.html', output), { force: true }),
   writeFile(new URL('Shop.html', output), shop),
   copyFile(new URL('assets/js/workflow.js', root), new URL('Workflow.gs', output)),
-  ...['Code.gs', 'Commerce.gs', 'CustomerAuth.gs', 'Gateway.gs', 'appsscript.json'].map(file =>
+  ...['Code.gs', 'Commerce.gs', 'CustomerAuth.gs', 'Visits.gs', 'Gateway.gs', 'appsscript.json'].map(file =>
     copyFile(new URL(`apps-script/${file}`, root), new URL(file, output)))
 ]);
 console.log('Apps Script storefront and backend are ready in dist/apps-script.');

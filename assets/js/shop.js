@@ -12,12 +12,15 @@
   const cart = new Map();
   let customer = null;
   let catalog = new Map();
+  let exchangeRate = null;
   let visibleLimit = pageSize;
   let cartReady = false;
   let submittingOrder = false;
   let verification;
   let orderRequestId;
   let activityRequest = 0;
+  let refreshingActivityFor;
+  let loadingVisitsFor;
   let activityLimit = activityPageSize;
   let activitySnapshot;
 
@@ -57,6 +60,34 @@
     byId('shop-announcement').textContent = text;
   }
 
+  async function refreshShopVisits(checkIn = false) {
+    const profile = customer;
+    if (!profile || loadingVisitsFor === profile) return;
+    const url = new URL(location.href);
+    const code = checkIn ? url.searchParams.get('visit') : null;
+    loadingVisitsFor = profile;
+    try {
+      const visits = code ? await data.recordCustomerVisit(code) : await data.loadCustomerVisits();
+      if (customer !== profile) return;
+      byId('shop-visits').hidden = !visits.target;
+      byId('shop-visit-count').textContent = `${number.format(visits.count)} ${visits.count === 1 ? 'shop visit' : 'shop visits'}`;
+      byId('shop-visit-progress').textContent = visits.ready ? `Gift ready · ${visits.gift}. Show this to the cashier.` :
+        `${number.format(visits.available)} of ${number.format(visits.target)} visits toward ${visits.gift}.`;
+      if (code) {
+        message('visit-checkin-feedback', visits.recorded ?
+          `Visit recorded. ${visits.ready ? `Your gift is ready · ${visits.gift}.` : `${number.format(visits.available)} of ${number.format(visits.target)} visits toward ${visits.gift}.`}` :
+          'Today’s shop visit is already recorded.');
+        url.searchParams.delete('visit');
+        history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        byId('sign-in-visit').hidden = true;
+      }
+    } catch (error) {
+      if (customer === profile && code) message('visit-checkin-feedback', error.message || 'The visit could not be recorded. Scan the shop QR again.');
+    } finally {
+      if (loadingVisitsFor === profile) loadingVisitsFor = undefined;
+    }
+  }
+
   function showCustomerView(profile) {
     customer = profile;
     byId('sign-in-content').hidden = Boolean(profile);
@@ -64,11 +95,14 @@
       byId(id).hidden = !profile;
     }
     byId('shop-skip-link').href = profile ? '#shop-content' : '#sign-in-content';
+    const name = profile ? [profile.firstName, profile.lastName].filter(Boolean).join(' ') : '';
+    message('shop-customer-name', name);
     if (profile) {
-      byId('points-customer').textContent = `${profile.firstName} ${profile.lastName}`;
+      byId('points-customer').textContent = name;
       byId('points-phone').textContent = profile.phone;
-      byId('cart-pickup-customer').textContent = `Pickup for ${profile.firstName} ${profile.lastName}`;
+      byId('cart-pickup-customer').textContent = `Pickup for ${name}`;
       load();
+      refreshShopVisits(true);
     }
   }
 
@@ -125,6 +159,7 @@
     data.signOutCustomer();
     cart.clear();
     catalog.clear();
+    exchangeRate = null;
     visibleLimit = pageSize;
     activityLimit = activityPageSize;
     activitySnapshot = undefined;
@@ -137,6 +172,8 @@
     for (const id of ['shop-menu', 'shop-activity']) byId(id).replaceChildren();
     for (const id of ['shop-menu-empty', 'shop-more', 'shop-activity-empty', 'shop-older-activity']) byId(id).hidden = true;
     for (const id of ['shop-error', 'cart-error', 'points-pending']) message(id);
+    message('visit-checkin-feedback');
+    byId('shop-visits').hidden = true;
     for (const id of ['points-customer', 'points-phone', 'cart-pickup-customer', 'confirmation-code', 'confirmation-copy', 'shop-announcement']) {
       byId(id).textContent = '';
     }
@@ -155,7 +192,7 @@
     card.dataset.itemId = item.id;
     card.querySelector('.menu-card-category').textContent = item.categoryName;
     card.querySelector('.menu-card-name').textContent = item.name;
-    barrakCatalog.showPrice(card, item);
+    barrakCatalog.showPrice(card, item, exchangeRate);
     if (data.hasPhoto(item.imageUrl)) {
       const frame = card.querySelector('.product-media');
       frame.dataset.photoReference = item.imageUrl;
@@ -172,8 +209,19 @@
     ]) {
       button.setAttribute('aria-label', label);
       button.addEventListener('click', () => {
+        const startingOrder = cart.size === 0;
         changeQuantity(item.id, delta);
         const control = !add.hidden ? add : delta < 0 || plus.disabled ? minus : plus;
+        if (startingOrder && cart.size) {
+          cartElement.addEventListener('hidden.bs.offcanvas', () => {
+            if (!customer) return;
+            const currentCard = byId('shop-menu').querySelector(`[data-item-id="${CSS.escape(item.id)}"]`);
+            const returnTo = currentCard?.querySelector('.menu-add:not([hidden]), .menu-quantity:not([hidden]) button:enabled');
+            (returnTo || document.querySelector('.shop-cart-button')).focus({ preventScroll: true });
+          }, { once: true });
+          cartDrawer.show(control);
+          return;
+        }
         control.focus({ preventScroll: true });
       });
     }
@@ -283,16 +331,26 @@
 
   async function refreshActivity() {
     const profile = customer;
-    if (!profile || search.disabled || submittingOrder || document.hidden) return;
+    if (!profile || refreshingActivityFor === profile || search.disabled || submittingOrder || document.hidden) return;
+    refreshingActivityFor = profile;
     const request = ++activityRequest;
     try {
       const snapshot = await data.loadActivity();
       if (customer === profile && !submittingOrder && request === activityRequest) {
+        if (snapshot.exchangeRate !== undefined && snapshot.exchangeRate !== exchangeRate) {
+          exchangeRate = snapshot.exchangeRate;
+          for (const card of byId('shop-menu').children) {
+            barrakCatalog.showPrice(card, catalog.get(card.dataset.itemId), exchangeRate);
+          }
+        }
         showActivity(snapshot);
+        if (rewardsElement.classList.contains('show')) refreshShopVisits();
         message('shop-error');
       }
     } catch (error) {
       if (customer === profile && !submittingOrder && request === activityRequest) showLoadError(error);
+    } finally {
+      if (refreshingActivityFor === profile) refreshingActivityFor = undefined;
     }
   }
 
@@ -371,6 +429,7 @@
     try {
       const snapshot = await data.loadShop();
       if (customer !== profile) return;
+      if (request === activityRequest) exchangeRate = snapshot.exchangeRate ?? null;
       catalog = new Map(snapshot.items.map(item => [item.id, item]));
       category.fill(snapshot.categories);
       for (const id of cart.keys()) {
@@ -442,6 +501,10 @@
   cartElement.addEventListener('shown.bs.offcanvas', () => { cartReady = true; renderCart(); });
   cartElement.addEventListener('hidden.bs.offcanvas', () => { cartReady = false; renderCart(); });
   cartElement.addEventListener('hide.bs.offcanvas', event => { if (submittingOrder) event.preventDefault(); });
+  rewardsElement.addEventListener('show.bs.offcanvas', () => {
+    refreshActivity();
+    refreshShopVisits();
+  });
   byId('confirmation-activity').addEventListener('click', event => {
     event.preventDefault();
     confirmationElement.addEventListener('hidden.bs.modal', () => {
@@ -460,7 +523,11 @@
   });
   byId('activity-title').tabIndex = -1;
   byId('points-rule').textContent = `Earn ${pointsPerItem} points per item on a completed sale or pickup.`;
-  data.onPreviewChange(load);
+  data.onPreviewChange(() => {
+    load();
+    refreshShopVisits();
+  });
+  byId('sign-in-visit').hidden = !new URLSearchParams(location.search).has('visit');
   if (data.live) {
     signInButton.textContent = 'Send SMS code';
     byId('sign-in-note').textContent = 'We’ll send a one-time code to verify your number.';
@@ -469,10 +536,7 @@
     window.addEventListener('focus', refreshActivity);
     document.addEventListener('visibilitychange', refreshActivity);
   }
-  signInButton.disabled = false;
-  try {
-    showCustomerView(data.currentCustomer());
-  } catch {
-    message('sign-in-error', 'Customer sign-in needs browser storage. Check your browser settings and reload.');
-  }
+  data.resumeCustomer().then(showCustomerView).catch(error => {
+    message('sign-in-error', error.message || 'Your account could not be opened. Sign in to continue.');
+  }).finally(() => { signInButton.disabled = false; });
 })();

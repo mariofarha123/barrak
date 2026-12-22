@@ -75,6 +75,7 @@
   gap: 12px;
   margin-bottom: 12px;
 }
+.shop-customer-name { overflow-wrap: anywhere; }
 .rewards-trigger {
   --bs-btn-color: var(--surface);
   --bs-btn-bg: var(--brand-sage-dark);

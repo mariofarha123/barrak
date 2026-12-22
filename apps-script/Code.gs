@@ -1,5 +1,7 @@
 const ITEM_HEADERS = ['ID', 'ItemName', 'CategoryID', 'CategoryName', 'ItemOnlinePicture'];
 const ITEM_REQUEST_HEADER = 'AdminRequestID';
+const EXCHANGE_RATE_SHEET = 'Exchange Rate';
+const EXCHANGE_RATE_HEADERS = ['LBP per USD'];
 const PHOTO_MAX_BYTES = 1536 * 1024;
 const PHOTO_FOLDER_PROPERTY = 'ITEM_PHOTO_FOLDER_ID';
 const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -17,7 +19,27 @@ function doGet(event) {
 function getDashboard() {
   requireStaff_();
   const book = openBook_();
-  return { ...readCatalog_(book), orders: BARRAK.staffQueue(readOrders_(book)) };
+  return { ...readCatalog_(book), orders: BARRAK.staffQueue(readOrders_(book)), exchangeRate: readExchangeRate_(book) };
+}
+
+function readExchangeRate_(book) {
+  const sheet = book.getSheetByName(EXCHANGE_RATE_SHEET);
+  const rate = sheet?.getRange(2, 1, 1, 1).getValues()[0][0];
+  return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+function saveExchangeRate(rate, expected) {
+  requireStaff_();
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const current = readExchangeRate_(book);
+    BARRAK.validateExchangeRateChange(rate, current, expected);
+    if (rate === current) return rate;
+
+    const sheet = commerceTable_(book, EXCHANGE_RATE_SHEET, EXCHANGE_RATE_HEADERS, true);
+    sheet.getRange(2, 1, 1, 1).setValues([[rate]]);
+    return rate;
+  });
 }
 
 function createItem(request) {
@@ -233,9 +255,13 @@ function readCatalog_(
     if (!categories.has(categoryId)) {
       categories.set(categoryId, { id: categoryId, name: text_(row[catalog.columns.CategoryName]) || 'Uncategorized' });
     }
-    const price = row[catalog.columns.SalePrice];
-    const currency = text_(row[catalog.columns.SaleCurrency]).toUpperCase();
-    const sellingPrice = Number.isFinite(price) && price >= 0 && /^[A-Z]{3}$/.test(currency) ? { price, currency } : {};
+    const price = row[catalog.columns.Buy];
+    const currency = text_(row[catalog.columns.BuyCurrencyID]) === '1' ? 'USD' : '';
+    const sellingPrice = Number.isFinite(price) && price >= 0 && currency ? { price, currency } : {};
+    const lbpPerUsd = row[catalog.columns.BlackRate];
+    if (sellingPrice.currency === 'USD' && Number.isFinite(lbpPerUsd) && lbpPerUsd > 0) {
+      sellingPrice.lbpPerUsd = lbpPerUsd;
+    }
     items.push({
       id, name, categoryId, categoryName: categories.get(categoryId).name,
       secondName: text_(row[catalog.columns.ItemSecondName]),
