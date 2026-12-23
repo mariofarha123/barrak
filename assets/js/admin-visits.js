@@ -9,7 +9,13 @@ const barrakVisits = (() => {
   const search = byId('visit-customer-search');
   const rows = byId('visit-customer-rows');
   const qrUpload = byId('visit-qr-upload');
+  const giftDialog = byId('stamp-gift-modal');
+  const giftModal = bootstrap.Modal.getOrCreateInstance(giftDialog);
+  const giftForm = byId('stamp-gift-form');
+  const giftChoice = byId('stamp-gift-choice');
+  const giftConfirm = byId('confirm-stamp-gift');
   const pending = new Map();
+  let giftFor;
   let snapshot;
   let loading = false;
   let busy = false;
@@ -27,7 +33,7 @@ const barrakVisits = (() => {
     const content = byId('visit-qr-content');
     content.hidden = !program;
     if (!program) return;
-    byId('visit-qr-note').textContent = 'Display at the counter. Each account can check in once per day.';
+    byId('visit-qr-note').textContent = 'Display it at the counter. Each customer account gets one stamp per day.';
     const url = new URL('../', location.href);
     url.searchParams.set('visit', program.code);
     const link = byId('visit-qr-link');
@@ -86,29 +92,42 @@ const barrakVisits = (() => {
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     rows.replaceChildren(...matches.map(customer => {
       const row = document.createElement('tr');
-      for (const value of [customer.name || customer.phone, customer.count, customer.giftsGiven]) {
-        row.insertCell().textContent = value;
-      }
+      row.insertCell().textContent = customer.name || customer.phone;
       if (customer.name) {
         const phone = document.createElement('span');
         phone.className = 'd-block text-small text-muted-brand';
         phone.textContent = customer.phone;
         row.cells[0].append(phone);
       }
-      const reward = row.insertCell();
+      const card = row.insertCell();
+      if (customer.target) {
+        const stamps = document.createElement('div');
+        stamps.className = 'stamp-cell';
+        stamps.append(barrakCatalog.stampSlots(customer, 'compact'), stampLabel(customer));
+        card.append(stamps);
+      } else card.textContent = 'No stamp card set';
+      row.cells[0].className = 'cell-customer';
+      card.className = 'cell-card';
+      const visits = row.insertCell();
+      visits.className = 'cell-count';
+      visits.dataset.label = 'Visits';
+      visits.textContent = customer.count;
+      const gifts = row.insertCell();
+      gifts.className = 'cell-count';
+      gifts.dataset.label = 'Gifts given';
+      gifts.textContent = customer.giftsGiven;
+      const action = row.insertCell();
+      action.className = 'text-end cell-actions';
       if (customer.ready) {
-        const label = document.createElement('p');
-        label.className = 'text-small mb-1';
-        label.textContent = customer.gift;
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'btn btn-soft';
-        button.textContent = 'Mark gift given';
-        button.setAttribute('aria-label', `Mark gift given for ${customer.name || customer.phone}`);
-        button.addEventListener('click', () => giveGift(customer, button));
-        reward.append(label, button);
-      } else {
-        reward.textContent = customer.target ? `${customer.available} / ${customer.target} visits` : 'No visit reward set';
+        button.className = 'btn btn-brand';
+        button.textContent = 'Give gift';
+        button.setAttribute('aria-label', `Give stamp card gift to ${customer.name || customer.phone}`);
+        button.addEventListener('click', () => giveGift(customer, { trigger: button, done: result => {
+          feedback(`${result.gift} given to ${customer.name || customer.phone}. Their stamp card is back to zero.`);
+        } }));
+        action.append(button);
       }
       return row;
     }));
@@ -121,7 +140,7 @@ const barrakVisits = (() => {
     const changed = JSON.stringify(snapshot) !== JSON.stringify(result);
     snapshot = result;
     if (!editing) {
-      target.value = result.program?.target ?? 7;
+      target.value = result.program?.target ?? BARRAK.defaultStamps;
       gift.value = result.program?.gift ?? '';
     }
     renderQr(result.program);
@@ -143,29 +162,80 @@ const barrakVisits = (() => {
     }
   }
 
-  async function giveGift(customer, button) {
-    if (busy) return;
+  function stampLabel(progress) {
+    const label = document.createElement('span');
+    label.className = 'text-small fw-bold';
+    label.textContent = progress.ready ? 'Gift ready' : `${progress.stamps}/${progress.target}`;
+    return label;
+  }
+
+  // Opens the gift form for a customer with a full card. Used here and by the Customers lookup.
+  function giveGift(customer, { trigger, done } = {}) {
+    if (busy || !customer?.ready) return;
+    giftFor = { customer, trigger, done };
+    const name = customer.name || customer.phone;
+    byId('stamp-gift-customer').textContent = customer.name ? `${customer.name} · ${customer.phone}` : customer.phone;
+    byId('stamp-gift-slots').replaceChildren(barrakCatalog.stampSlots(customer, 'compact'));
+    giftChoice.value = pending.get(customer.phone)?.gift || customer.gift || snapshot?.program?.gift || '';
+    giftConfirm.setAttribute('aria-label', `Give gift to ${name} and reset the stamp card`);
+    message('');
+    giftModal.show();
+  }
+
+  function message(text) {
+    const output = byId('stamp-gift-error');
+    output.textContent = text;
+    output.hidden = !text;
+  }
+
+  giftDialog.addEventListener('shown.bs.modal', () => giftChoice.select());
+  byId('stamp-gift-picks').addEventListener('click', event => {
+    const pick = event.target.closest('button');
+    if (!pick || busy) return;
+    giftChoice.value = pick.textContent;
+    message('');
+    giftChoice.focus();
+  });
+  giftDialog.addEventListener('hide.bs.modal', event => { if (busy && giftFor) event.preventDefault(); });
+  giftDialog.addEventListener('hidden.bs.modal', () => {
+    if (giftFor?.trigger?.isConnected) giftFor.trigger.focus();
+    giftFor = undefined;
+  });
+  giftForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !giftFor) return;
+    const { customer, done } = giftFor;
+    const gift = giftChoice.value.trim();
+    if (!gift) {
+      message('Enter the gift you are giving, such as a coffee.');
+      giftChoice.focus();
+      return;
+    }
     busy = true;
     version += 1;
-    save.disabled = button.disabled = true;
-    feedback('');
-    const request = pending.get(customer.phone) || {
-      id: crypto.randomUUID(), phone: customer.phone, used: customer.used, target: customer.target, gift: customer.gift
-    };
+    save.disabled = giftConfirm.disabled = giftChoice.disabled = true;
+    giftConfirm.textContent = 'Saving…';
+    message('');
+    const previous = pending.get(customer.phone);
+    const request = { ...(previous || { id: crypto.randomUUID(), phone: customer.phone, used: customer.used, target: customer.target }), gift };
     pending.set(customer.phone, request);
+    let result;
     try {
-      const result = await data.redeemVisitGift(request);
+      result = await data.redeemVisitGift(request);
       pending.delete(customer.phone);
-      feedback(`${result.gift} marked as given to ${customer.name || customer.phone}.`);
     } catch (error) {
-      if (error.message.includes('changed') || error.message.includes('has not earned')) pending.delete(customer.phone);
-      feedback(error.message || 'The gift could not be confirmed.');
+      if (/changed|not full/.test(error.message)) pending.delete(customer.phone);
+      message(error.message || 'The gift could not be confirmed. Try again.');
     } finally {
       busy = false;
-      save.disabled = button.disabled = false;
-      load();
+      save.disabled = giftConfirm.disabled = giftChoice.disabled = false;
+      giftConfirm.textContent = 'Give gift and reset card';
     }
-  }
+    if (!result) return;
+    giftModal.hide();
+    done?.(result);
+    load();
+  });
 
   form.addEventListener('input', () => { editing = true; });
   form.addEventListener('submit', async event => {
@@ -179,7 +249,7 @@ const barrakVisits = (() => {
       const program = await data.saveVisitProgram({ target: target.valueAsNumber, gift: gift.value });
       editing = false;
       renderQr(program);
-      feedback('Visit reward saved.');
+      feedback('Stamp card saved.');
     } catch (error) {
       feedback(error.message || 'The visit reward could not be saved.');
     } finally {
@@ -208,5 +278,5 @@ const barrakVisits = (() => {
       load();
     }
   });
-  return { load };
+  return { load, giveGift, stampLabel };
 })();

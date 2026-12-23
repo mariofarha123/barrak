@@ -1,6 +1,12 @@
 const BARRAK = (() => {
   const pointsPerItem = 10;
   const maxQuantity = 99;
+  const maxCustomLines = 20;
+  const maxCustomPrice = 100000;
+  const maxStamps = 20;
+  // Until staff save their own stamp card, customers see this many empty stamps.
+  const defaultStamps = 7;
+  const noAccountMessage = 'No account for this number. The customer needs to sign up on the Barrak website with this phone number first.';
 
   function phoneText(value) {
     return String(value ?? '').trim().normalize('NFKC')
@@ -63,22 +69,47 @@ const BARRAK = (() => {
     ];
   }
 
-  function orderLines(items, selections) {
-    if (!Array.isArray(selections) || !selections.length || selections.length > items.length) {
+  // Custom items (such as a made-to-order cake) are only accepted on staff counter sales.
+  // They carry their own name and USD price, because they are not in the catalog.
+  function orderLines(items, selections, { custom = false } = {}) {
+    const limit = items.length + (custom ? maxCustomLines : 0);
+    if (!Array.isArray(selections) || !selections.length || selections.length > limit) {
       throw new Error('Add valid items before submitting the order.');
     }
     const byId = new Map(items.map(item => [item.id, item]));
     const usedIds = new Set();
+    let customCount = 0;
     return selections.map(line => {
-      const item = byId.get(line?.itemId);
-      if (!item) throw new Error('An item is currently unavailable.');
+      const item = line?.custom ? null : byId.get(line?.itemId);
+      if (line?.custom && (!custom || ++customCount > maxCustomLines)) throw new Error('Custom items can only be added by the cashier.');
+      if (!line?.custom && !item) throw new Error('An item is currently unavailable.');
+      const id = item ? item.id : String(line.itemId ?? '');
       const quantity = line.quantity;
-      if (usedIds.has(item.id) || !Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
+      if (usedIds.has(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
         throw new Error(`Each item needs a quantity between 1 and ${maxQuantity}.`);
       }
-      usedIds.add(item.id);
-      return { itemId: item.id, quantity, name: item.name };
+      usedIds.add(id);
+      return item ? { itemId: item.id, quantity, name: item.name } : { ...customItem(line), quantity };
     });
+  }
+
+  function customItem(line) {
+    const itemId = String(line?.itemId ?? '');
+    if (!/^custom-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(itemId)) throw new Error('Add the custom item again.');
+    const name = String(line.name ?? '').trim().replace(/\s+/g, ' ');
+    const details = String(line.details ?? '').trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 80) throw new Error('Enter a custom item name of up to 80 characters.');
+    if (details.length > 200) throw new Error('Keep custom item details to 200 characters.');
+    const price = customPrice(line.price);
+    return { itemId, name, ...(details ? { details } : {}), custom: true, price, currency: 'USD' };
+  }
+
+  function customPrice(value) {
+    const cents = Math.round(value * 100);
+    if (!Number.isFinite(value) || value <= 0 || value > maxCustomPrice || Math.abs(cents - value * 100) > 1e-6) {
+      throw new Error(`Enter a price between USD 0.01 and USD ${maxCustomPrice.toLocaleString('en')}, with up to 2 decimals.`);
+    }
+    return cents / 100;
   }
 
   function earnedPoints(lines) {
@@ -111,11 +142,15 @@ const BARRAK = (() => {
     }
   }
 
-  function visitProgram(request) {
+  // Stamp card: each in-store QR scan adds one stamp per Beirut calendar day. When the card
+  // is full the cashier gives a gift of their choice, and the card starts again from zero.
+  function visitProgram(request, { saving = false } = {}) {
     const gift = String(request?.gift ?? '').trim();
     const target = request?.target;
-    if (!Number.isSafeInteger(target) || target < 1) throw new Error('Enter a whole number of visits greater than zero.');
-    if (!gift || gift.length > 120) throw new Error('Enter a gift or promotion of up to 120 characters.');
+    if (!Number.isSafeInteger(target) || target < 1 || (saving && target > maxStamps)) {
+      throw new Error(`Enter a number of stamps from 1 to ${maxStamps}.`);
+    }
+    if (gift.length > 120) throw new Error('Keep the gift description to 120 characters.');
     return { gift, target };
   }
 
@@ -131,8 +166,9 @@ const BARRAK = (() => {
       }
     }
     const available = Math.max(0, count - used);
-    return { count, used, giftsGiven, available, gift: program?.gift || '', target: program?.target || 0,
-      ready: Boolean(program && available >= program.target) };
+    const target = program?.target || defaultStamps;
+    return { count, used, giftsGiven, available, stamps: Math.min(available, target),
+      gift: program?.gift || '', target, ready: available >= target };
   }
 
   function visitGift(events, program, request) {
@@ -143,12 +179,15 @@ const BARRAK = (() => {
       if (existing.type !== 'gift' || existing.phone !== phone) throw new Error('This gift request has already been used.');
       return existing;
     }
+    const gift = String(request?.gift ?? '').trim();
+    if (!gift || gift.length > 120) throw new Error('Enter the gift you are giving, up to 120 characters.');
     const progress = visitProgress(events.filter(event => event.phone === phone), program);
-    if (!progress.ready) throw new Error('This customer has not earned a visit gift yet.');
-    if (request.used !== progress.used || request.target !== progress.target || request.gift !== progress.gift) {
-      throw new Error('The gift or visit count changed. Refresh the customer list and try again.');
+    if (!progress.ready) throw new Error('This customer’s stamp card is not full yet.');
+    if (request.used !== progress.used || request.target !== progress.target) {
+      throw new Error('The stamp card changed. Refresh and try again.');
     }
-    return { id, phone, type: 'gift', day: '', recordedAt: new Date().toISOString(), gift: progress.gift, visitsUsed: progress.target };
+    // Using every collected stamp resets the card to zero.
+    return { id, phone, type: 'gift', day: '', recordedAt: new Date().toISOString(), gift, visitsUsed: progress.available };
   }
 
   function visitCustomers(profiles, events, program) {
@@ -162,6 +201,184 @@ const BARRAK = (() => {
     return Array.from(people.values(), profile => ({
       ...profile, ...visitProgress(byPhone.get(profile.phone) || [], program)
     }));
+  }
+
+  // Spin the wheel: staff choose the slices, their chances and how many of each prize can be
+  // won before staff reset the spins. The server picks the result so it cannot be changed in the
+  // browser, and each signed-in phone number gets one spin until staff reset the spins (a new round).
+  const maxWheelSlices = 12;
+  const wheelCodeLetters = 'ACDEFGHJKMNPQRTUVWXY3479';
+
+  function wheelSetup(request) {
+    const slices = request?.slices;
+    if (!Array.isArray(slices) || slices.length < 2 || slices.length > maxWheelSlices) {
+      throw new Error(`The wheel needs 2 to ${maxWheelSlices} slices.`);
+    }
+    const ids = new Set();
+    const clean = slices.map((slice, index) => {
+      const id = requireRecordId(slice?.id);
+      if (ids.has(id)) throw new Error('Each slice needs its own ID.');
+      ids.add(id);
+      const label = String(slice?.label ?? '').trim().replace(/\s+/g, ' ');
+      if (!label || label.length > 32) throw new Error(`Name slice ${index + 1} in up to 32 characters.`);
+      if (typeof slice.win !== 'boolean') throw new Error(`Choose whether "${label}" is a prize.`);
+      const chance = slice.chance;
+      if (!Number.isSafeInteger(chance) || chance < 0 || chance > 100) {
+        throw new Error(`Enter a chance from 0 to 100 for "${label}".`);
+      }
+      const stock = slice.win ? slice.stock ?? null : null;
+      if (stock !== null && (!Number.isSafeInteger(stock) || stock < 0 || stock > 100000)) {
+        throw new Error(`Enter a stock of 0 or more for "${label}", or leave it empty for no limit.`);
+      }
+      return { id, label, win: slice.win, chance, stock };
+    });
+    const total = clean.reduce((sum, slice) => sum + slice.chance, 0);
+    if (total !== 100) throw new Error(`The chances add up to ${total}%. Change them so they add up to 100%.`);
+    if (!clean.some(slice => slice.win && slice.chance > 0)) throw new Error('Give at least one prize a chance above 0%.');
+    const validDays = request?.validDays;
+    if (!Number.isSafeInteger(validDays) || validDays < 1 || validDays > 90) {
+      throw new Error('Prizes must be collectable for 1 to 90 days.');
+    }
+    return { active: request.active === true, validDays, slices: clean };
+  }
+
+  function saveWheel(previous, request, newId, now = new Date()) {
+    const details = wheelSetup(request);
+    return {
+      round: previous?.round || newId(),
+      roundStartedAt: previous?.roundStartedAt || now.toISOString(),
+      ...details,
+      updatedAt: now.toISOString()
+    };
+  }
+
+  function newWheelRound(wheel, expectedRound, newId, now = new Date()) {
+    if (!wheel) throw new Error('Save the wheel before starting a round.');
+    // A second click (or another cashier) already started the new round.
+    if (expectedRound !== wheel.round) return wheel;
+    return { ...wheel, round: newId(), roundStartedAt: now.toISOString() };
+  }
+
+  function wheelWins(wheel, spins) {
+    const won = Object.fromEntries(wheel.slices.map(slice => [slice.id, 0]));
+    for (const spin of spins) {
+      if (spin.round === wheel.round && spin.win && Object.prototype.hasOwnProperty.call(won, spin.sliceId)) won[spin.sliceId] += 1;
+    }
+    return won;
+  }
+
+  // A slice can come up while it has a chance and, for prizes, stock left in this round.
+  // When a prize runs out its chance is shared by the slices that are left.
+  function pickWheelSlice(wheel, spins, random = Math.random) {
+    const won = wheelWins(wheel, spins);
+    const open = wheel.slices.filter(slice => slice.chance > 0 &&
+      (!slice.win || slice.stock === null || won[slice.id] < slice.stock));
+    const total = open.reduce((sum, slice) => sum + slice.chance, 0);
+    if (!total) {
+      const noPrize = wheel.slices.find(slice => !slice.win);
+      if (noPrize) return noPrize;
+      throw new Error('Every prize on the wheel has been won. Check back soon.');
+    }
+    let point = random() * total;
+    for (const slice of open) {
+      point -= slice.chance;
+      if (point < 0) return slice;
+    }
+    return open[open.length - 1];
+  }
+
+  function wheelCode(hex) {
+    const digits = String(hex).replace(/[^0-9a-f]/gi, '');
+    let code = '';
+    for (let index = 0; code.length < 6; index += 2) {
+      code += wheelCodeLetters[parseInt(digits.slice(index, index + 2), 16) % wheelCodeLetters.length];
+    }
+    return code;
+  }
+
+  function wheelCodeText(value) {
+    return phoneText(value).toUpperCase().replace(/[\s-]/g, '');
+  }
+
+  function spinWheel(wheel, spins, request, { random = Math.random, newHex, now = new Date() } = {}) {
+    const id = requireRecordId(request?.id);
+    const phone = requirePhone(request?.phone);
+    const repeat = spins.find(spin => spin.id === id);
+    if (repeat) {
+      if (repeat.phone !== phone) throw new Error('This spin request has already been used.');
+      return { spin: repeat, alreadySpun: false };
+    }
+    if (!wheel?.active) throw new Error('The wheel is closed right now.');
+    const previous = spins.find(spin => spin.phone === phone && spin.round === wheel.round);
+    if (previous) return { spin: previous, alreadySpun: true };
+    const slice = pickWheelSlice(wheel, spins, random);
+    let code = '';
+    if (slice.win) {
+      const taken = new Set(spins.map(spin => spin.code).filter(Boolean));
+      for (let attempt = 0; !code || taken.has(code); attempt += 1) {
+        if (attempt === 20) throw new Error('A prize code could not be created. Spin again.');
+        code = wheelCode(newHex());
+      }
+    }
+    return {
+      alreadySpun: false,
+      spin: {
+        id, round: wheel.round, phone, name: String(request.name || '').trim(), sliceId: slice.id, prize: slice.label,
+        win: slice.win, code, spunAt: now.toISOString(),
+        validUntil: slice.win ? new Date(now.getTime() + wheel.validDays * 86400000).toISOString() : '', redeemedAt: ''
+      }
+    };
+  }
+
+  function wheelStatus(spin, now = Date.now()) {
+    if (!spin.win) return 'No prize';
+    if (spin.redeemedAt) return 'Redeemed';
+    return Date.parse(spin.validUntil) < now ? 'Expired' : 'Unused';
+  }
+
+  function customerSpin(spin, now) {
+    const { id, sliceId, prize, win, code, spunAt, validUntil, redeemedAt } = spin;
+    return { id, sliceId, prize, win, code, spunAt, validUntil, redeemedAt, status: wheelStatus(spin, now) };
+  }
+
+  // What a customer sees: the slices (never the chances or stock), their spin since the last reset,
+  // and every prize they have not collected yet.
+  function customerWheel(wheel, spins, phone, now = Date.now()) {
+    const mine = spins.filter(spin => spin.phone === phone).sort((a, b) => b.spunAt.localeCompare(a.spunAt));
+    const current = wheel ? mine.find(spin => spin.round === wheel.round) : null;
+    const open = Boolean(wheel?.active);
+    return {
+      open,
+      canSpin: open && !current,
+      slices: wheel && (open || current) ? wheel.slices.map(({ id, label, win }) => ({ id, label, win })) : [],
+      spin: current ? customerSpin(current, now) : null,
+      prizes: mine.map(spin => customerSpin(spin, now)).filter(spin => spin.status === 'Unused')
+    };
+  }
+
+  function wheelDashboard(wheel, spins, now = Date.now()) {
+    const won = wheel ? wheelWins(wheel, spins) : {};
+    const round = wheel ? spins.filter(spin => spin.round === wheel.round) : [];
+    return {
+      wheel: wheel ? { ...wheel, slices: wheel.slices.map(slice => ({ ...slice, won: won[slice.id] })) } : null,
+      round: {
+        spins: round.length,
+        won: round.filter(spin => spin.win).length,
+        given: round.filter(spin => spin.win && spin.redeemedAt).length
+      },
+      spins: spins.slice().sort((a, b) => b.spunAt.localeCompare(a.spunAt))
+        .map(spin => ({ ...spin, status: wheelStatus(spin, now) }))
+    };
+  }
+
+  function redeemWheelPrize(spins, request, now = new Date()) {
+    const code = wheelCodeText(request?.code);
+    if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Enter the 6-character prize code.');
+    const spin = spins.find(entry => entry.win && entry.code === code);
+    if (!spin) throw new Error('No prize has this code. Check the code on the customer’s phone.');
+    if (spin.redeemedAt) throw new Error('This prize has already been given.');
+    if (Date.parse(spin.validUntil) < now.getTime()) throw new Error('This prize code has expired.');
+    return { ...spin, redeemedAt: now.toISOString() };
   }
 
   function requireRecordId(value) {
@@ -181,8 +398,10 @@ const BARRAK = (() => {
     return { ...order, kind: 'counter', customerPhone: phone, pointsEarned: earnedPoints(order.lines), updatedAt: new Date().toISOString() };
   }
 
-  return { pointsPerItem, maxQuantity, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
-    orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, orderLines, earnedPoints, revisePickupOrder,
+  return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
+    orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, orderLines, customItem, customPrice, earnedPoints, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
-    visitProgram, visitProgress, visitGift, visitCustomers };
+    visitProgram, visitProgress, visitGift, visitCustomers,
+    maxWheelSlices, wheelSetup, saveWheel, newWheelRound, wheelWins, pickWheelSlice, wheelCode, wheelCodeText, spinWheel,
+    wheelStatus, customerSpin, customerWheel, wheelDashboard, redeemWheelPrize };
 })();

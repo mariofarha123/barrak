@@ -36,7 +36,7 @@
     return {
       images: {}, orders: [], redemptions: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
       exchangeRate: null,
-      visitProgram: null, visitEvents: [],
+      visitProgram: null, visitEvents: [], wheel: null, wheelSpins: [],
       ...JSON.parse(localStorage.getItem(previewKey))
     };
   }
@@ -135,6 +135,13 @@
     sessionStorage.removeItem(sessionKey);
   }
 
+  // Preview accounts come from sign-in, which always saves a name. Older previews could
+  // hold phone-only entries from counter sales; those are not accounts.
+  function previewAccount(state, phone) {
+    const customer = state.customers[phone];
+    return customer?.firstName ? customer : null;
+  }
+
   function customerActivity(state, phone) {
     const orders = state.orders.filter(order => order.customerPhone === phone);
     const redemptions = state.redemptions.filter(receipt => receipt.customerPhone === phone);
@@ -147,7 +154,9 @@
         pending += order.pointsEarned ?? 0;
       }
     }
-    return { balance, pending, orders, redemptions: redemptions.slice(0, 20) };
+    const visits = BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), state.visitProgram);
+    const wheel = BARRAK.customerWheel(previewWheel(state), state.wheelSpins, phone);
+    return { balance, pending, orders, redemptions: redemptions.slice(0, 20), visits, wheel };
   }
 
   function orderPoints(order) {
@@ -193,12 +202,13 @@
   async function loadVisitDashboard() {
     if (bridge) return callGoogle('getVisitDashboard');
     const { customers, visitProgram, visitEvents } = previewState();
-    return { program: visitProgram, customers: BARRAK.visitCustomers(Object.values(customers), visitEvents, visitProgram) };
+    const accounts = Object.values(customers).filter(customer => customer.firstName);
+    return { program: visitProgram, customers: BARRAK.visitCustomers(accounts, visitEvents, visitProgram) };
   }
 
   async function saveVisitProgram(request) {
     if (bridge) return callGoogle('saveVisitProgram', request);
-    const details = BARRAK.visitProgram(request);
+    const details = BARRAK.visitProgram(request, { saving: true });
     return updatePreview(state => {
       state.visitProgram = { ...state.visitProgram, code: state.visitProgram?.code || crypto.randomUUID(), ...details };
       return state.visitProgram;
@@ -252,6 +262,71 @@
       const gift = BARRAK.visitGift(state.visitEvents, state.visitProgram, request);
       if (!state.visitEvents.some(event => event.id === gift.id)) state.visitEvents.push(gift);
       return gift;
+    });
+  }
+
+  // Spin the wheel. In the browser preview the wheel lives in this browser only.
+  function previewWheel(state) {
+    return state.wheel && { ...state.wheel, active: state.wheel.active && state.wheel.slices.length >= 2 };
+  }
+
+  function randomHex() {
+    return crypto.randomUUID().replaceAll('-', '');
+  }
+
+  async function loadCustomerWheel() {
+    if (bridge) return callGoogle('getCustomerWheel', customerSessionId());
+    const state = previewState();
+    const phone = currentCustomer(state)?.phone;
+    if (!phone) throw new Error('Sign in to spin the wheel.');
+    return BARRAK.customerWheel(previewWheel(state), state.wheelSpins, phone);
+  }
+
+  async function spinWheel(requestId) {
+    if (bridge) return callGoogle('spinWheel', customerSessionId(), requestId);
+    return updatePreview(state => {
+      const customer = currentCustomer(state);
+      if (!customer?.phone) throw new Error('Sign in to spin the wheel.');
+      const wheel = previewWheel(state);
+      const name = `${customer.firstName} ${customer.lastName}`.trim();
+      const result = BARRAK.spinWheel(wheel, state.wheelSpins, { id: requestId, phone: customer.phone, name }, { newHex: randomHex });
+      if (!state.wheelSpins.some(spin => spin.id === result.spin.id)) state.wheelSpins.push(result.spin);
+      return {
+        alreadySpun: result.alreadySpun,
+        spin: BARRAK.customerSpin(result.spin),
+        wheel: BARRAK.customerWheel(wheel, state.wheelSpins, customer.phone)
+      };
+    });
+  }
+
+  async function loadWheelDashboard() {
+    if (bridge) return callGoogle('getWheelDashboard');
+    const state = previewState();
+    return BARRAK.wheelDashboard(previewWheel(state), state.wheelSpins);
+  }
+
+  async function saveWheel(request) {
+    if (bridge) return callGoogle('saveWheel', request);
+    return updatePreview(state => {
+      state.wheel = BARRAK.saveWheel(state.wheel, request, () => crypto.randomUUID());
+      return BARRAK.wheelDashboard(previewWheel(state), state.wheelSpins).wheel;
+    });
+  }
+
+  async function startWheelRound(expectedRound) {
+    if (bridge) return callGoogle('startWheelRound', expectedRound);
+    return updatePreview(state => {
+      state.wheel = BARRAK.newWheelRound(state.wheel, expectedRound, () => crypto.randomUUID());
+      return BARRAK.wheelDashboard(previewWheel(state), state.wheelSpins).wheel;
+    });
+  }
+
+  async function redeemWheelPrize(request) {
+    if (bridge) return callGoogle('redeemWheelPrize', request);
+    return updatePreview(state => {
+      const redeemed = BARRAK.redeemWheelPrize(state.wheelSpins, request);
+      state.wheelSpins = state.wheelSpins.map(spin => spin.id === redeemed.id ? redeemed : spin);
+      return { ...redeemed, status: 'Redeemed' };
     });
   }
 
@@ -379,7 +454,7 @@
     if (bridge) return callGoogle('lookupCustomer', value);
     const phone = BARRAK.requirePhone(value);
     const state = previewState();
-    return { phone, profile: state.customers[phone] || null, ...customerActivity(state, phone) };
+    return { phone, profile: previewAccount(state, phone), ...customerActivity(state, phone) };
   }
 
   async function completeCounterSale(request) {
@@ -396,9 +471,9 @@
       const order = state.orders[index];
       const linked = BARRAK.linkCounterSale(order, phone);
       if (linked === order) return order;
-      const customer = state.customers[phone] || { phone, firstName: '', lastName: '' };
+      const customer = previewAccount(state, phone);
+      if (!customer) throw new Error(BARRAK.noAccountMessage);
       linked.customerName = `${customer.firstName} ${customer.lastName}`.trim();
-      state.customers[phone] = customer;
       state.orders[index] = linked;
       return linked;
     });
@@ -427,7 +502,8 @@
         return { id, customerPhone: phone, pointsSpent: points, savedAt, pointsRemaining: balance };
       }
       if (legacy || state.deletedOrders[id]) throw new Error('This request has already been used.');
-      if (!state.customers[phone] || points > balance) throw new Error('The customer does not have enough available points.');
+      if (!previewAccount(state, phone)) throw new Error(BARRAK.noAccountMessage);
+      if (points > balance) throw new Error('The customer does not have enough available points.');
       const receipt = { id, customerPhone: phone, pointsSpent: points, savedAt: new Date().toISOString() };
       state.redemptions.unshift(receipt);
       return { ...receipt, pointsRemaining: balance - points };
@@ -436,8 +512,9 @@
 
   function savePreviewOrder(request, kind, phone) {
     return updatePreview(state => {
-      const customer = state.customers[phone];
+      const customer = phone ? previewAccount(state, phone) : null;
       if (kind === 'customer' && !customer) throw new Error('Sign in again to continue.');
+      if (phone && !customer) throw new Error(BARRAK.noAccountMessage);
       if (state.deletedOrders[request.id]) throw new Error('This order has already been deleted.');
       if (state.redemptions.some(receipt => receipt.id === request.id)) throw new Error('This request has already been used.');
       const existing = state.orders.find(order => order.id === request.id);
@@ -449,13 +526,12 @@
         return existing;
       }
 
-      const lines = BARRAK.orderLines(previewCatalog(state).items, request.lines);
+      const lines = BARRAK.orderLines(previewCatalog(state).items, request.lines, { custom: kind === 'counter' });
       const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (phone) {
         order.pointsEarned = BARRAK.earnedPoints(lines);
         order.customerPhone = phone;
-        order.customerName = customer ? `${customer.firstName} ${customer.lastName}`.trim() : '';
-        if (!customer) state.customers[phone] = { phone, firstName: '', lastName: '' };
+        order.customerName = `${customer.firstName} ${customer.lastName}`.trim();
       }
       state.orders.unshift(order);
       return order;
@@ -555,6 +631,12 @@
     loadCustomerVisits,
     recordCustomerVisit,
     redeemVisitGift,
+    loadCustomerWheel,
+    spinWheel,
+    loadWheelDashboard,
+    saveWheel,
+    startWheelRound,
+    redeemWheelPrize,
     createItem,
     savePhoto,
     lookupCustomer,

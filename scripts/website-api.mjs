@@ -2,13 +2,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const customerSessionMethods = new Set([
   'getCustomerSession', 'endCustomerSession', 'getCustomerDashboard',
-  'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto', 'getCustomerVisits', 'recordCustomerVisit'
+  'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto', 'getCustomerVisits', 'recordCustomerVisit',
+  'getCustomerWheel', 'spinWheel'
 ]);
 const customerMethods = new Set(['sendCustomerCode', 'verifyCustomerCode', ...customerSessionMethods]);
 const staffMethods = new Set([
   'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPhoto', 'getItemPhoto', 'lookupCustomer',
   'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
-  'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift'
+  'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift',
+  'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize'
 ]);
 const maxBody = 2300000;
 const staffSessionSeconds = 8 * 60 * 60;

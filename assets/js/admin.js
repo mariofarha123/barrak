@@ -8,6 +8,9 @@
   let pageSize = rowsPerPage;
   const number = new Intl.NumberFormat('en');
   const rateNumber = new Intl.NumberFormat('en', { maximumFractionDigits: 20 });
+  const usdMoney = new Intl.NumberFormat('en', { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
+  const lbpMoney = new Intl.NumberFormat('en', { style: 'currency', currency: 'LBP', currencyDisplay: 'code', maximumFractionDigits: 0 });
+  const prizeTime = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const date = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Beirut'
   });
@@ -88,6 +91,14 @@
   let refreshingOrders = false;
   let queueVersion = 0;
   const photoObserver = barrakCatalog.photos(data.photoSource);
+  const customItemDialog = byId('custom-item-modal');
+  const customItemModal = bootstrap.Modal.getOrCreateInstance(customItemDialog);
+  const customItemForm = byId('custom-item-form');
+  const customItemName = byId('custom-item-name');
+  const customItemDetails = byId('custom-item-details');
+  const customItemPrice = byId('custom-item-price');
+  const customItemQuantity = byId('custom-item-quantity');
+  let customItemAdded = false;
 
   function make(tag, classes, text) {
     const element = document.createElement(tag);
@@ -118,6 +129,15 @@
     return lines.reduce((total, line) => total + line.quantity, 0);
   }
 
+  const views = {
+    catalog: { label: 'Catalog', title: 'Menu catalog' },
+    orders: { label: 'Orders', intro: 'Website pickups and counter sales. Move each pickup along until the customer collects it.' },
+    customers: { label: 'Customers', intro: 'Find a customer by phone to check points, give stamp card gifts and redeem rewards.' },
+    visits: { label: 'Shop visits', intro: 'Set up the QR stamp card and follow each customer’s stamps.' },
+    wheel: { label: 'Spin the wheel', intro: 'Set the prizes and chances, then give prizes when customers show their code.' },
+    'exchange-rate': { label: 'Exchange rate', intro: 'The LBP rate used for prices on the menu and at the counter.' }
+  };
+
   function showView(view, focus = false) {
     const catalog = view === 'catalog';
     byId('catalog-view').hidden = !catalog;
@@ -125,10 +145,15 @@
     customersView.hidden = view !== 'customers';
     byId('exchange-rate-view').hidden = view !== 'exchange-rate';
     byId('visits-view').hidden = view !== 'visits';
-    const label = { catalog: 'Catalog', orders: 'Orders', customers: 'Customers', 'exchange-rate': 'Exchange rate', visits: 'Shop visits' }[view];
-    byId('page-title').textContent = catalog ? 'Menu catalog' : label;
+    byId('wheel-view').hidden = view !== 'wheel';
+    document.body.dataset.page = view;
+    const { label, title = label, intro = '' } = views[view];
+    byId('page-title').textContent = title;
     byId('page-crumb').textContent = label;
     byId('catalog-stats').hidden = !catalog;
+    byId('page-intro').textContent = intro;
+    byId('page-intro').hidden = !intro;
+    document.title = `${label} · Barrak Admin`;
     for (const button of document.querySelectorAll('[data-view]')) {
       const current = button.dataset.view === view;
       button.classList.toggle('active', current);
@@ -142,6 +167,7 @@
     if (view === 'orders' && state.loaded) refreshOrders();
     if (view === 'customers') refreshLoyaltyCustomer();
     if (view === 'visits') barrakVisits.load();
+    if (view === 'wheel') barrakWheelAdmin.load();
     if (view === 'exchange-rate') {
       renderExchangeRate();
       if (state.loaded) refreshOrders();
@@ -152,11 +178,6 @@
     category.fill(state.categories);
     byId('item-count').textContent = number.format(state.catalog.length);
     byId('category-count').textContent = number.format(state.categories.length);
-    showPhotoCount();
-  }
-
-  function showPhotoCount() {
-    byId('photo-count').textContent = number.format(state.catalog.filter(item => hasPhoto(item.imageUrl)).length);
   }
 
   function makeItemCard(item) {
@@ -168,8 +189,15 @@
     editPhoto.title = hasPhoto(item.imageUrl) ? 'Edit item photo' : 'Upload item photo';
     editPhoto.addEventListener('click', () => {
       state.photoItem = item;
-      byId('photo-item').textContent = `${item.name} · #${item.id}`;
+      byId('photo-item').textContent = item.name;
+      byId('photo-item-meta').textContent = `${item.categoryName} · #${item.id}`;
+      // The card has already loaded the current photo: show it in the dialog header.
+      const current = card.querySelector('.product-photo');
+      const currentPhoto = byId('photo-current');
+      currentPhoto.hidden = !hasPhoto(item.imageUrl) || current.hidden || !current.src;
+      if (!currentPhoto.hidden) currentPhoto.src = current.src;
       photoForm.reset();
+      showChosenPhoto();
       photoRequestId = undefined;
       byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
       message('photo-error');
@@ -245,7 +273,8 @@
       announce(`The maximum quantity per item is ${quantityLimit}.`);
       return;
     }
-    if (quantity > 0) state.draft.set(item.id, { itemId: item.id, name: item.name, quantity });
+    const line = state.draft.get(item.id) || { itemId: item.id, name: item.name };
+    if (quantity > 0) state.draft.set(item.id, { ...line, quantity });
     else state.draft.delete(item.id);
     state.requestId = null;
     message('order-message');
@@ -282,13 +311,15 @@
       const entry = make('li', 'list-group-item');
       const controls = make('div', 'quantity-control');
       controls.append(quantityButton(line, -1), make('strong', 'text-small', line.quantity), quantityButton(line, 1));
-      entry.append(make('span', 'text-small order-line-name', line.name), controls);
+      entry.append(lineLabel(line, 'text-small order-line-name'), controls);
       return entry;
     }));
+    renderSaleTotal(lines);
     list.hidden = !quantity;
     byId('order-empty').hidden = Boolean(quantity);
     byId('order-quantity').textContent = number.format(quantity);
-    byId('mobile-quantity').textContent = `(${number.format(quantity)})`;
+    byId('mobile-quantity').textContent = quantity
+      ? `${itemCount(quantity)} · ${byId('order-total').textContent}` : '';
     byId('view-order').hidden = !quantity;
     const canAdd = !state.saving && !state.loading;
     byId('save-order').disabled = !quantity || !canAdd;
@@ -299,7 +330,106 @@
       button.closest('.item-card').querySelector('.item-photo-add').disabled = button.disabled;
     });
     byId('new-order').disabled = !state.loaded || state.saving;
+    byId('add-custom-item').disabled = !state.loaded || !canAdd;
     byId('new-order').querySelector('span').textContent = quantity ? 'Current order' : 'New order';
+  }
+
+  function lineLabel(line, classes = '') {
+    const label = make('span', classes, line.name);
+    if (line.custom) {
+      const note = [`Custom · ${usdMoney.format(line.price)} each`, line.details].filter(Boolean).join(' · ');
+      label.append(make('span', 'd-block text-small text-muted-brand fw-normal', note));
+    }
+    return label;
+  }
+
+  // One LBP rate for custom prices: the saved shop rate, or the catalog's rate when every item shares one.
+  function shopRate() {
+    if (state.exchangeRate) return state.exchangeRate;
+    const rates = new Set(state.catalog.filter(item => item.currency === 'USD').map(item => item.lbpPerUsd));
+    return rates.size === 1 ? rates.values().next().value : null;
+  }
+
+  function saleTotal(lines) {
+    const catalog = new Map(state.catalog.map(item => [item.id, item]));
+    let cents = 0;
+    let lbp = 0;
+    let lbpKnown = true;
+    let unpriced = 0;
+    for (const line of lines) {
+      const item = line.custom ? line : catalog.get(line.itemId);
+      if (!Number.isFinite(item?.price) || item.currency !== 'USD') {
+        unpriced += line.quantity;
+        continue;
+      }
+      cents += Math.round(item.price * 100) * line.quantity;
+      const rate = state.exchangeRate ?? (line.custom ? shopRate() : item.lbpPerUsd);
+      if (rate > 0) lbp += item.price * line.quantity * rate;
+      else lbpKnown = false;
+    }
+    return { usd: cents / 100, lbp: lbpKnown ? Math.round(lbp) : null, unpriced };
+  }
+
+  function renderSaleTotal(lines) {
+    const total = saleTotal(lines);
+    byId('order-total-row').hidden = !lines.length;
+    byId('order-total').textContent = usdMoney.format(total.usd);
+    byId('order-total-lbp').textContent = [
+      total.lbp !== null && total.usd ? lbpMoney.format(total.lbp) : '',
+      total.unpriced ? `${itemCount(total.unpriced)} without a price not included` : ''
+    ].filter(Boolean).join(' · ');
+  }
+
+  function openCustomItem() {
+    if (byId('add-custom-item').disabled) return;
+    customItemForm.reset();
+    customItemQuantity.value = '1';
+    message('custom-item-error');
+    showCustomItemRate();
+    customItemModal.show();
+  }
+
+  function showCustomItemRate() {
+    const price = customItemPrice.valueAsNumber;
+    const quantity = customItemQuantity.valueAsNumber;
+    const rate = shopRate();
+    const parts = [];
+    if (price > 0 && rate > 0) parts.push(`${lbpMoney.format(Math.round(price * rate))} each`);
+    if (price > 0 && Number.isInteger(quantity) && quantity > 1) parts.push(`${usdMoney.format(price * quantity)} for ${number.format(quantity)}`);
+    byId('custom-item-lbp').textContent = parts.join(' · ');
+  }
+
+  function addCustomItem(event) {
+    event.preventDefault();
+    if (state.saving || state.loading) return;
+    message('custom-item-error');
+    try {
+      const quantity = customItemQuantity.valueAsNumber;
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > quantityLimit) {
+        throw new Error(`Enter a quantity between 1 and ${quantityLimit}.`);
+      }
+      if (Array.from(state.draft.values()).filter(line => line.custom).length >= BARRAK.maxCustomLines) {
+        throw new Error(`A sale can have up to ${BARRAK.maxCustomLines} custom items.`);
+      }
+      const line = {
+        ...BARRAK.customItem({
+          itemId: `custom-${crypto.randomUUID()}`,
+          name: customItemName.value,
+          details: customItemDetails.value,
+          price: customItemPrice.valueAsNumber
+        }),
+        quantity
+      };
+      state.draft.set(line.itemId, line);
+      state.requestId = null;
+      message('order-message');
+      renderDraft();
+      announce(`${line.name} added, ${usdMoney.format(line.price)} each.`);
+      customItemAdded = true;
+      customItemModal.hide();
+    } catch (error) {
+      message('custom-item-error', errorText(error));
+    }
   }
 
   function orderType(order) {
@@ -355,7 +485,7 @@
     message('order-customer', order.customerPhone ? [order.customerName, order.customerPhone].filter(Boolean).join(' · ') : '');
     byId('order-detail-lines').replaceChildren(...order.lines.map(line => {
       const row = make('li', 'list-group-item d-flex justify-content-between gap-3');
-      row.append(make('span', '', line.name), make('strong', '', `×${line.quantity}`));
+      row.append(lineLabel(line), make('strong', '', `×${line.quantity}`));
       return row;
     }));
     const next = nextStatus(order);
@@ -506,14 +636,14 @@
     const visible = state.orders.filter(order => !orderFilters.value || group(order) === orderFilters.value);
     const rows = visible.map(order => {
       const row = make('tr');
-      const cell = make('th', '', orderCode(order));
+      const cell = make('th', 'cell-code', orderCode(order));
       cell.scope = 'row';
-      const statusCell = make('td');
-      const customerCell = make('td', '', order.customerName || (order.customerPhone ? 'Customer' : 'Guest'));
+      const statusCell = make('td', 'cell-status');
+      const customerCell = make('td', 'cell-customer', order.customerName || (order.customerPhone ? 'Customer' : 'Guest'));
       if (order.customerPhone) customerCell.append(make('span', 'd-block text-small text-muted-brand', order.customerPhone));
       const tone = order.status === 'Completed' ? 'tone-sage' : order.status === 'Cancelled' ? 'tone-cream' : 'tone-red';
       statusCell.append(make('span', `order-status text-small ${tone}`, orderStatus(order)));
-      const actionCell = make('td', 'text-end order-row-actions');
+      const actionCell = make('td', 'text-end order-row-actions cell-actions');
       const view = make('button', 'btn btn-soft', 'View');
       view.type = 'button';
       view.dataset.orderId = order.id;
@@ -528,10 +658,18 @@
         actionCell.append(advance);
       }
       actionCell.append(view);
-      row.append(cell, make('td', '', orderType(order)), customerCell, make('td', '', date.format(new Date(order.savedAt))),
-        make('td', '', number.format(totalQuantity(order.lines))), statusCell, actionCell);
+      const quantity = totalQuantity(order.lines);
+      const quantityCell = make('td', 'cell-quantity', number.format(quantity));
+      quantityCell.dataset.unit = quantity === 1 ? 'item' : 'items';
+      row.append(cell, make('td', 'cell-type', orderType(order)), customerCell, make('td', 'cell-time', date.format(new Date(order.savedAt))),
+        quantityCell, statusCell, actionCell);
       return row;
     });
+    const active = state.orders.filter(orderActive).length;
+    for (const badge of document.querySelectorAll('.nav-count')) {
+      badge.hidden = !active;
+      badge.querySelector('.nav-count-number').textContent = number.format(active);
+    }
     byId('orders-rows').replaceChildren(...rows);
     byId('orders-empty').hidden = Boolean(rows.length);
     byId('orders-table').hidden = !rows.length;
@@ -691,7 +829,9 @@
     message('order-message');
     let completed;
     try {
-      const lines = Array.from(state.draft.values(), ({ itemId, quantity }) => ({ itemId, quantity }));
+      const lines = Array.from(state.draft.values(), line => line.custom
+        ? { custom: true, itemId: line.itemId, name: line.name, details: line.details, price: line.price, quantity: line.quantity }
+        : { itemId: line.itemId, quantity: line.quantity });
       const order = await data.completeCounterSale({ id: state.requestId, lines });
       replaceOrder(order);
       state.draft.clear();
@@ -731,12 +871,13 @@
     savingSalePoints = true;
     const controls = salePointsForm.querySelectorAll('button, input, select');
     controls.forEach(control => { control.disabled = true; });
-    saveSalePoints.textContent = 'Crediting…';
+    saveSalePoints.textContent = 'Checking…';
     let linked;
     try {
       linked = await data.creditCounterSale(order.id, salePhone.number());
       replaceOrder(linked);
-      const status = `${number.format(linked.pointsEarned)} points credited to ${linked.customerPhone}.`;
+      const holder = [linked.customerName, linked.customerPhone].filter(Boolean).join(' · ');
+      const status = `${number.format(linked.pointsEarned)} points credited to ${holder}.`;
       message(byId('orders-view').hidden ? 'order-message' : 'queue-feedback', status);
     } catch (error) {
       message('sale-points-error', errorText(error));
@@ -745,6 +886,7 @@
       controls.forEach(control => { control.disabled = false; });
       saveSalePoints.textContent = 'Credit points';
       if (linked) salePointsModal.hide();
+      else salePhone.input.select();
     }
   }
 
@@ -779,8 +921,10 @@
   function showLoyaltyCustomer(result) {
     loyaltyCustomer = result;
     byId('customer-metadata').hidden = false;
-    byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No customer account';
+    byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No account for this number';
     byId('customer-number').textContent = result.phone;
+    showCustomerStamps(result);
+    showCustomerWheel(result);
     const balance = number.format(result.balance);
     if (byId('customer-balance').textContent !== balance) byId('customer-balance').textContent = balance;
     message('customer-pending', result.pending ? `+${number.format(result.pending)} pending points` : '');
@@ -797,6 +941,83 @@
       row.append(reference, make('span', 'text-small', `−${number.format(receipt.pointsSpent)} points`));
       return row;
     }));
+  }
+
+  function showCustomerStamps(result) {
+    const visits = result.profile ? result.visits : null;
+    byId('customer-stamps').hidden = !visits?.target;
+    if (!visits?.target) return;
+    byId('customer-stamp-slots').replaceChildren(barrakCatalog.stampSlots(visits, 'compact'));
+    byId('customer-stamp-label').textContent = visits.ready
+      ? 'Full card · gift ready'
+      : `${number.format(visits.stamps)} of ${number.format(visits.target)} stamps`;
+    byId('give-stamp-gift').hidden = !visits.ready;
+  }
+
+  // The customer's wheel spin and any prize codes they have not collected yet.
+  function showCustomerWheel(result) {
+    const wheel = result.profile ? result.wheel : null;
+    const prizes = wheel?.prizes || [];
+    const section = byId('customer-wheel');
+    section.hidden = !wheel || (!wheel.open && !wheel.spin && !prizes.length);
+    if (section.hidden) return;
+    const spin = wheel.spin;
+    byId('customer-wheel-status').textContent = !spin ? (wheel.open ? 'Hasn’t spun yet' : 'Wheel is off')
+      : !spin.win ? 'Spun · no prize'
+      : spin.status === 'Redeemed' ? `Spun · ${spin.prize} given`
+      : spin.status === 'Expired' ? `Spun · ${spin.prize} expired`
+      : 'Spun · prize to collect';
+    byId('customer-wheel-prizes').replaceChildren(...prizes.map(prize => {
+      const row = make('li', 'customer-prize');
+      const details = make('div', 'customer-prize-details');
+      details.append(
+        make('strong', 'copy', prize.prize),
+        make('span', 'text-small text-muted-brand', `Code ${prize.code} · valid until ${prizeTime.format(new Date(prize.validUntil))}`)
+      );
+      const give = make('button', 'btn btn-brand', 'Give prize');
+      give.type = 'button';
+      give.addEventListener('click', () => giveWheelPrize(prize, give));
+      row.append(details, give);
+      return row;
+    }));
+  }
+
+  function giveWheelPrize(prize, trigger) {
+    const current = loyaltyCustomer;
+    if (!current?.profile) return;
+    const name = customerName(current, '');
+    barrakWheelAdmin.givePrize({ ...prize, phone: current.phone, name }, {
+      trigger,
+      done: async redeemed => {
+        message('customer-feedback', `${redeemed.prize} given to ${name || current.phone}. The code can’t be used again.`);
+        byId('customer-name').focus();
+        try {
+          const refreshed = await data.lookupCustomer(current.phone);
+          if (loyaltyCustomer?.phone === current.phone) showLoyaltyCustomer(refreshed);
+        } catch {
+          // The regular lookup refresh shows the given prize shortly.
+        }
+      }
+    });
+  }
+
+  function giveStampGift() {
+    const current = loyaltyCustomer;
+    if (!current?.profile || !current.visits?.ready) return;
+    const name = customerName(current, '');
+    barrakVisits.giveGift({ ...current.visits, phone: current.phone, name }, {
+      trigger: byId('give-stamp-gift'),
+      done: async result => {
+        message('customer-feedback', `${result.gift} given to ${name || current.phone}. Their stamp card is back to zero.`);
+        byId('customer-name').focus();
+        try {
+          const refreshed = await data.lookupCustomer(current.phone);
+          if (loyaltyCustomer?.phone === current.phone) showLoyaltyCustomer(refreshed);
+        } catch {
+          // The regular lookup refresh shows the reset card shortly.
+        }
+      }
+    });
   }
 
   function renderCustomerOrders(orders) {
@@ -870,6 +1091,7 @@
     refreshOrders();
     refreshLoyaltyCustomer();
     barrakVisits.load();
+    if (!byId('wheel-view').hidden) barrakWheelAdmin.load();
   }
 
   function reviewRedemption(event) {
@@ -952,16 +1174,23 @@
     }
   }
 
+  // On phones the current order is a bottom sheet; on larger screens it sits beside the menu.
+  const orderSheet = window.matchMedia('(max-width: 767.98px)');
+
   function focusOrder() {
+    if (orderSheet.matches) {
+      bootstrap.Offcanvas.getOrCreateInstance(byId('order-panel')).show();
+      return;
+    }
     byId('order-panel').scrollIntoView({ block: 'nearest' });
     byId('order-heading').focus({ preventScroll: true });
   }
 
   for (const button of document.querySelectorAll('[data-view]')) {
     button.addEventListener('click', () => {
-      const navigation = byId('navigation');
-      showView(button.dataset.view, !navigation.classList.contains('show'));
-      if (navigation.classList.contains('show')) bootstrap.Offcanvas.getInstance(navigation)?.hide();
+      const changed = document.body.dataset.page !== button.dataset.view;
+      showView(button.dataset.view, true);
+      if (changed) window.scrollTo({ top: 0 });
     });
   }
 
@@ -993,6 +1222,17 @@
   });
   byId('view-order').addEventListener('click', focusOrder);
   byId('save-order').addEventListener('click', saveDraft);
+  byId('add-custom-item').addEventListener('click', openCustomItem);
+  customItemForm.addEventListener('submit', addCustomItem);
+  customItemForm.addEventListener('input', () => message('custom-item-error'));
+  customItemPrice.addEventListener('input', showCustomItemRate);
+  customItemQuantity.addEventListener('input', showCustomItemRate);
+  customItemDialog.addEventListener('shown.bs.modal', () => customItemName.focus());
+  customItemDialog.addEventListener('hidden.bs.modal', () => {
+    if (customItemAdded) byId('save-order').focus();
+    else byId('add-custom-item').focus();
+    customItemAdded = false;
+  });
   salePointsForm.addEventListener('submit', creditSale);
   salePointsDialog.addEventListener('shown.bs.modal', () => salePhone.input.focus());
   salePointsDialog.addEventListener('hide.bs.modal', event => { if (savingSalePoints) event.preventDefault(); });
@@ -1011,12 +1251,16 @@
     orderModal.hide();
   });
   lookupForm.addEventListener('submit', findLoyaltyCustomer);
+  byId('give-stamp-gift').addEventListener('click', giveStampGift);
   function clearLoyaltyLookup() {
     loyaltyCustomer = undefined;
     customerHistoryLimit = customerHistoryPageSize;
     redemption = undefined;
     showRedemptionReview();
     byId('customer-metadata').hidden = true;
+    byId('customer-stamps').hidden = true;
+    byId('customer-wheel').hidden = true;
+    byId('customer-wheel-prizes').replaceChildren();
     byId('customer-order-history').hidden = true;
     byId('customer-history-orders').replaceChildren();
     byId('redemption-history').hidden = true;
@@ -1078,13 +1322,72 @@
   });
   orderDialog.addEventListener('shown.bs.modal', () => disableOrderActions(false));
   orderDialog.addEventListener('hide.bs.modal', event => { if (orderChangePending) event.preventDefault(); });
+  let photoPreviewUrl = '';
+  const photoDrop = byId('photo-drop');
+  const photoSizeText = bytes => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+  // Shows the chosen file as a preview with its name and size, or the empty drop area.
+  function showChosenPhoto() {
+    const file = photoUpload.files[0];
+    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    photoPreviewUrl = file ? URL.createObjectURL(file) : '';
+    const preview = byId('photo-preview');
+    preview.hidden = !file;
+    if (file) preview.src = photoPreviewUrl;
+    else preview.removeAttribute('src');
+    byId('photo-drop-empty').hidden = Boolean(file);
+    photoDrop.classList.toggle('has-file', Boolean(file));
+    photoDrop.classList.toggle('is-removing', photoRemove.checked);
+    byId('photo-file').hidden = !file;
+    byId('photo-file-name').textContent = file?.name || '';
+    byId('photo-file-size').textContent = file ? photoSizeText(file.size) : '';
+  }
+
+  function photoProblem(file) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size) return 'Choose a JPEG, PNG, or WebP image.';
+    if (file.size > 15 * 1024 * 1024) return 'Choose an image up to 15 MB.';
+    return '';
+  }
+
   photoUpload.addEventListener('change', () => {
+    const file = photoUpload.files[0];
+    const problem = file ? photoProblem(file) : '';
+    message('photo-error', problem);
+    if (problem) photoUpload.value = '';
     if (photoUpload.files.length) photoRemove.checked = false;
     photoRequestId = undefined;
+    showChosenPhoto();
   });
   photoRemove.addEventListener('change', () => {
     if (photoRemove.checked) photoUpload.value = '';
     photoRequestId = undefined;
+    message('photo-error');
+    showChosenPhoto();
+  });
+  for (const type of ['dragenter', 'dragover']) {
+    photoDrop.addEventListener(type, event => {
+      if (!event.dataTransfer?.types.includes('Files') || savePhotoButton.disabled) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      photoDrop.classList.add('is-dragging');
+    });
+  }
+  photoDrop.addEventListener('dragleave', event => {
+    if (!photoDrop.contains(event.relatedTarget)) photoDrop.classList.remove('is-dragging');
+  });
+  photoDrop.addEventListener('drop', event => {
+    event.preventDefault();
+    photoDrop.classList.remove('is-dragging');
+    const file = event.dataTransfer?.files[0];
+    if (!file || savePhotoButton.disabled) return;
+    const files = new DataTransfer();
+    files.items.add(file);
+    photoUpload.files = files.files;
+    photoUpload.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  photoDialog.addEventListener('hidden.bs.modal', () => {
+    photoForm.reset();
+    showChosenPhoto();
   });
   photoForm.addEventListener('submit', async event => {
     event.preventDefault();
@@ -1115,7 +1418,6 @@
     if (current) current.imageUrl = saved;
     photoModal.hide();
     renderCatalog();
-    showPhotoCount();
     announce(saved ? 'Item photo saved.' : 'Item photo removed.');
   });
 

@@ -24,7 +24,8 @@ function getVisitDashboard() {
     const program = readVisitProgram_(book);
     const events = readVisitEvents_(book);
     const people = commerceRows_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, false), CUSTOMER_HEADERS);
-    const profiles = people.filter(row => row[0]).map(row => ({
+    // Only customer accounts (finished SMS sign-in) can collect stamps.
+    const profiles = people.filter(row => row[0] && row[3]).map(row => ({
       phone: text_(row[0]), firstName: text_(row[1]), lastName: text_(row[2])
     }));
     return { program, customers: BARRAK.visitCustomers(profiles, events, program) };
@@ -33,7 +34,7 @@ function getVisitDashboard() {
 
 function saveVisitProgram(request) {
   requireStaff_();
-  const details = BARRAK.visitProgram(request);
+  const details = BARRAK.visitProgram(request, { saving: true });
   return withWriteLock_(() => {
     const book = openBook_();
     const previous = readVisitProgram_(book);
@@ -61,10 +62,11 @@ function saveVisitQr(requestId, upload) {
 
 function getCustomerVisits(token) {
   const phone = sessionPhone_(token);
-  return withWriteLock_(() => {
-    const book = openBook_();
-    return BARRAK.visitProgress(readVisitEvents_(book).filter(event => event.phone === phone), readVisitProgram_(book));
-  });
+  return withWriteLock_(() => customerVisits_(openBook_(), phone));
+}
+
+function customerVisits_(book, phone) {
+  return BARRAK.visitProgress(readVisitEvents_(book).filter(event => event.phone === phone), readVisitProgram_(book));
 }
 
 function recordCustomerVisit(token, code) {

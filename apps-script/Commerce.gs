@@ -33,8 +33,8 @@ function lookupCustomer(value) {
   const phone = BARRAK.requirePhone(value);
   return withWriteLock_(() => {
     const book = openBook_();
-    const match = findCustomer_(book, phone);
-    return { phone, profile: match?.profile || null, ...customerActivity_(book, phone) };
+    const account = customerAccount_(book, phone);
+    return { phone, profile: account?.profile || null, ...customerActivity_(book, phone) };
   });
 }
 
@@ -60,16 +60,15 @@ function creditCounterSale(orderId, value) {
     if (ledgerRows_(book).some(row => row[0] === `credit:${id}`)) {
       throw new Error('This sale already has points credited to a phone number.');
     }
-    const customer = findCustomer_(book, phone);
-    linked.customerName = customer ? `${customer.profile.firstName} ${customer.profile.lastName}`.trim() : '';
+    const account = customerAccount_(book, phone);
+    if (!account) throw new Error(BARRAK.noAccountMessage);
+    linked.customerName = accountName_(account);
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
-    const writes = [
+    applyCommerceWrites_(book, [
       setCells_(sheet, order.row, 5, [phone, linked.customerName, linked.pointsEarned]),
       setCells_(sheet, order.row, 9, [linked.updatedAt]),
       pointEntry_(book, linked, linked.pointsEarned, 'credit')
-    ];
-    if (!customer) writes.push(appendCells_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true), [phone, '', '', '']));
-    applyCommerceWrites_(book, writes);
+    ]);
     return linked;
   });
 }
@@ -97,9 +96,8 @@ function redeemPoints(request) {
     if (events.length || commerceRows_(orders, ORDER_HEADERS).some(row => text_(row[0]) === id)) {
       throw new Error('This request has already been used.');
     }
-    if (!findCustomer_(book, phone) || points > balance) {
-      throw new Error('The customer does not have enough available points.');
-    }
+    if (!customerAccount_(book, phone)) throw new Error(BARRAK.noAccountMessage);
+    if (points > balance) throw new Error('The customer does not have enough available points.');
 
     const receipt = { id, customerPhone: phone, pointsSpent: points, savedAt: new Date().toISOString() };
     applyCommerceWrites_(book, [pointEntry_(book, receipt, -points, REDEMPTION_REASON, receipt.savedAt)]);
@@ -198,19 +196,19 @@ function writeOrder_(request, kind, phone, status) {
       return existing;
     }
     if (ledgerRows_(book).some(row => row[2] === id)) throw new Error('This order has already been processed.');
-    const customer = phone ? findCustomer_(book, phone) : null;
-    if (kind === 'customer' && !customer?.profile.verified) throw new Error('Your session expired. Sign in again.');
+    const customer = phone ? customerAccount_(book, phone) : null;
+    if (kind === 'customer' && !customer) throw new Error('Your session expired. Sign in again.');
+    if (phone && !customer) throw new Error(BARRAK.noAccountMessage);
 
     const { items } = readCatalog_(book);
-    const lines = BARRAK.orderLines(items, request.lines);
+    const lines = BARRAK.orderLines(items, request.lines, { custom: kind === 'counter' });
     const contents = orderContents_(lines);
     const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
-    const customerName = customer ? `${customer.profile.firstName} ${customer.profile.lastName}`.trim() : '';
+    const customerName = customer ? accountName_(customer) : '';
     const savedAt = new Date().toISOString();
     const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent: 0, updatedAt: savedAt };
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
     const writes = [appendCells_(sheet, [id, savedAt, status, contents, kind, phone, customerName, pointsEarned, 0, savedAt])];
-    if (phone && !customer) writes.push(appendCells_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true), [phone, '', '', '']));
     if (status === 'Completed' && pointsEarned) writes.push(pointEntry_(book, order, pointsEarned, 'credit'));
     applyCommerceWrites_(book, writes);
     return order;
@@ -226,7 +224,7 @@ function orderContents_(lines) {
 function customerActivity_(book, phone) {
   const orders = readOrders_(book).filter(order => order.customerPhone === phone);
   const pending = orders.filter(BARRAK.orderActive).reduce((total, order) => total + order.pointsEarned, 0);
-  return { ...loyaltySnapshot_(book, phone), pending, orders };
+  return { ...loyaltySnapshot_(book, phone), pending, orders, visits: customerVisits_(book, phone), wheel: customerWheel_(book, phone) };
 }
 
 function loyaltySnapshot_(book, phone) {
@@ -277,6 +275,17 @@ function findCustomer_(book, phone) {
   if (index < 0) return null;
   const [, firstName, lastName, verified] = rows[index];
   return { row: index + 2, profile: { phone, firstName: text_(firstName), lastName: text_(lastName), verified: Boolean(verified) } };
+}
+
+// A customer account is a phone number that finished SMS sign-in on the website.
+// Older counter sales could leave a phone-only row without a sign-in; it is not an account.
+function customerAccount_(book, phone) {
+  const customer = findCustomer_(book, phone);
+  return customer?.profile.verified ? customer : null;
+}
+
+function accountName_(account) {
+  return `${account.profile.firstName} ${account.profile.lastName}`.trim();
 }
 
 function readOrders_(book) {

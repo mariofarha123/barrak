@@ -1,6 +1,6 @@
 # Barrak
 
-A plain HTML, CSS, and JavaScript storefront and staff dashboard for the Barrak pastry and coffee shop. Bootstrap powers the responsive layout and components. The preview includes the 228 items and 16 categories from `Merged_Items_and_Categories.xlsx`.
+A plain HTML, CSS, and JavaScript storefront and staff dashboard for the Barrak pastry and coffee shop. Bootstrap powers the responsive layout and components. Text is set in Montserrat, and the icons are Phosphor Icons. The preview includes the 228 items and 16 categories from `Merged_Items_and_Categories.xlsx`.
 
 ## Local preview
 
@@ -18,14 +18,19 @@ The preview stores orders and points in one browser profile, with sign-in by pho
 | --- | --- |
 | Phone order | The customer signs in with their phone and places a pickup order. **Orders** shows it as **New** with the customer's name, phone, and items. Staff choose **Start preparing**, then **Mark ready**. The customer can follow progress in **My orders**. Staff choose **Mark collected** after handing over the paid order. |
 | Pickup changes | Staff open **Orders → View → Edit order** to add or remove items or change quantities before collection. Saving updates the customer’s order and pending points. Changes to a ready pickup move it back to **Preparing**. |
-| Counter sale | In **Catalog**, the cashier adds items and chooses **Complete sale** after payment. The saved sale then offers **Add points**. Enter a phone number and choose **Credit points**, or skip it. Staff can reopen a completed sale without a phone in **Orders** and add points later. The phone number earns points even before the customer first signs in. |
-| Points redemption | The customer gives their phone number at the counter. In **Customers**, the cashier looks up the number, enters the points agreed with the customer, and confirms **Redeem points** when handing over the gift. The system records the point deduction and a redemption reference. The cashier handles the gift in person. The customer sees the same reference under **Orders and points**. |
+| Counter sale | In **Catalog**, the cashier adds items and chooses **Complete sale** after payment. The saved sale then offers **Add points**. Enter a phone number and choose **Credit points**, or skip it. Staff can reopen a completed sale without a phone in **Orders** and add points later. Points go only to a number that has a customer account, meaning the customer signed up on the website with that number. Otherwise the dashboard shows **No account for this number** and credits nothing. |
+| Custom item | For a made-to-order item such as a custom cake, the cashier chooses **Custom item** in **Current order**. They enter a name, optional details, a USD price each, and a quantity. The item is added to this sale only and does not join the catalog. **Current order** shows the sale total in USD and LBP. A custom item earns points like any other item. Only staff counter sales accept custom items. |
+| Points redemption | The customer gives their phone number at the counter. In **Customers**, the cashier looks up the number, enters the points agreed with the customer, and confirms **Redeem points** when handing over the gift. The system records the point deduction and a redemption reference. The cashier handles the gift in person. The customer sees the same reference under **My orders**. |
 
-Customers can browse their saved orders under **My orders**. Staff can look up a phone number in **Customers** to see that number’s order history alongside its points balance. Both views let you load older entries.
+Customers open **My orders** from the site header: pickups in progress show a Received → Preparing → Ready → Collected tracker above the order history. Staff can look up a phone number in **Customers** to see that number’s order history alongside its points balance. Both views let you load older entries.
 
-Staff set a visit target and gift in **Shop visits**, then download the counter QR from the hosted site or upload a QR image that opens the same check-in link. A customer opens the QR with their phone camera. An active sign-in in the same browser records the visit immediately, and other customers sign in first. Each phone number gets one check-in per Beirut calendar day. The customer sees progress under **Your points**. **Shop visits** lists lifetime visit counts. Marking a gift given uses the required visit stamps and keeps the lifetime count. Use the published site to generate the QR for phones on other devices.
+**Stamp card.** In **Shop visits**, staff set how many stamps earn a gift (7 by default, up to 20) and an optional gift description for customers. The gift is named on the customer’s stamp card and rewards panel, and an open customer page picks up a change on its next refresh. Customers see an empty card with 7 stamps from their first sign-in, even before staff save their own settings. Then they download the counter QR from the hosted site, or upload a QR image that opens the same check-in link. A customer scans the QR in the shop with their phone camera. If they are signed in, a stamp is added straight away; otherwise they sign in first. Each customer account gets one stamp per Beirut calendar day, however many times they scan. Customers see their stamps next to their points and in **Your rewards**. A full card stops filling and shows **Gift ready**. The cashier looks up the phone number in **Customers** (or finds the customer in **Shop visits**), chooses **Give gift**, enters the gift they handed over, and confirms. The card then starts again from zero. **Shop visits** also lists each customer's lifetime visits and gifts. Use the published site to generate the QR for phones on other devices.
 
-Barrak awards 10 points per item when a pickup is collected or when a phone number is credited for a completed counter sale. The rate lives in `assets/js/workflow.js` and is included in the Apps Script bundle. Cancelling a pending pickup clears its estimated points. Deleting a finished order removes it from the order list and preserves the completed points entry. Older preview reward claims can still be collected or cancelled by staff.
+**Spin the wheel.** In **Spin the wheel**, staff set up 2 to 12 slices. Each slice is a prize or **No prize** and has a chance in whole percent. The chances must add up to 100%. A prize can also have a stock, meaning how many can be won until staff reset spins. Leave the stock empty for no limit. When a prize runs out, its chance moves to the slices that are still open. Staff also choose how many days a prize code stays valid (7 by default, up to 90) and save. **Show the wheel to customers** starts switched on for a new wheel. Every signed-in customer then sees **Spin the wheel** above the menu when they open the website. Each phone number gets one spin until staff reset spins. Reloading, signing in again, using another phone, or sending two requests at once does not give another spin. Apps Script picks the result. The browser only animates the wheel to the result it receives. A winner gets a six-character prize code and an expiry date. Unused prizes stay under **Your rewards → Wheel prizes**. The dashboard's **Link for posters and QR codes** opens the site with `?spin=1`, which asks the customer to sign in and then opens the wheel. At the counter, the cashier enters the code under **Give a prize** (letter case, spaces, and dashes are ignored), checks the prize and customer, and confirms **Prize given**. The cashier can also look up the phone number in **Customers**, which shows the points, stamp card, wheel prize, and orders together, and choose **Give prize** there. A code works once. **Reset spins** lets every phone number spin once more and restarts the stock counts. Codes won before the reset stay valid until they expire. **Spins** lists every spin with search and a status filter.
+
+On phones and small tablets, the dashboard moves its navigation to a tab bar at the bottom of the screen. In **Catalog**, the current order collapses into a bar above the tab bar. Tap it to open the order as a sheet.
+
+Barrak awards 10 points per item when a pickup is collected or when a customer account's phone number is credited for a completed counter sale. The rate lives in `assets/js/workflow.js` and is included in the Apps Script bundle. Cancelling a pending pickup clears its estimated points. Deleting a finished order removes it from the order list and preserves the completed points entry. Older preview reward claims can still be collected or cancelled by staff.
 
 Only available points can be redeemed. The cashier can reopen the same phone lookup after a lost confirmation to retrieve the receipt or retry the original deduction. The system checks the balance again when staff confirm the deduction.
 
@@ -58,7 +63,7 @@ The website forwards requests to Apps Script using the server-only key. Cashiers
 
 The customer menu and cashier catalog use the `Buy` column in `Merged Items` for USD selling prices. Staff can save a shared LBP-per-USD rate in **Exchange rate**. Google Sheets stores it in the **Exchange Rate** tab. Before the first save, each item uses its `BlackRate` from `Merged Items`. The browser preview saves rate changes in the current browser profile.
 
-In **Catalog → Add item**, enter a name and category and optionally choose a photo from your device. Click an existing item's photo to upload a replacement or remove the current photo. Files can be JPEG, PNG, or WebP and up to 15 MB. The browser resizes catalog photos for the dashboard. Preview uploads are saved in the current browser.
+In **Catalog → Add item**, enter a name and category and optionally choose a photo from your device. Choose the pencil on an item's photo to open **Item photo**: drag a photo onto it or choose one, check the preview, and save. The same dialog can remove the current photo. Files can be JPEG, PNG, or WebP and up to 15 MB. The browser resizes catalog photos for the dashboard. Preview uploads are saved in the current browser.
 
 The Apps Script photo function stores uploads in a private **Barrak Item Photos** folder in the script owner's Google Drive and saves the file reference in `ItemOnlinePicture` on the `Merged Items` sheet. The backend can still read previously saved image links. Removing a photo clears its link to the item. The uploaded file stays in Drive. Apps Script assigns the next numeric item ID and adds an `AdminRequestID` column on first use to prevent duplicate items on a retry. [Apps Script Drive service](https://developers.google.com/apps-script/reference/drive/drive-app)
 
@@ -66,10 +71,13 @@ The Apps Script photo function stores uploads in a private **Barrak Item Photos*
 
 | Sheet | Records and keys |
 | --- | --- |
-| `Customers` | Normalized international phone number stored as text, first and last names, and the most recent SMS verification time. Counter sales can create a phone-only record that is filled in at verified sign-in. |
+| `Customers` | Normalized international phone number stored as text, first and last names, and the most recent SMS verification time. A row with a verification time is a customer account. Counter-sale points and redemptions require one. Older versions created phone-only rows from counter sales. These rows have no verification time and do not count as accounts until the customer signs up with that number. |
 | `Merged Items` and `Categories` | Existing catalog. Apps Script resolves selected items and quantities against it. |
-| `Orders` | Stable request ID, status, a snapshot of the items and quantities, order kind, phone and name at order time, estimated or earned points, redeemed points, and timestamps. The first four legacy columns keep their positions. |
+| `Orders` | Stable request ID, status, a snapshot of the items and quantities (custom items also keep their name, details, and USD price), order kind, phone and name at order time, estimated or earned points, redeemed points, and timestamps. The first four legacy columns keep their positions. |
 | `LoyaltyLedger` | Point credits and deductions with a unique event key, phone, amount, reason, and timestamp. The existing `OrderID` column holds the transaction ID for standalone redemptions. Posted entries determine the available balance. The redemption code on the receipt identifies the deduction. |
+| `Wheel Setup` | One row: the current spin round (changed by **Reset spins**), when it started, `On` or `Off`, how many days prize codes stay valid, and the last save time. Created the first time staff save the wheel. |
+| `Wheel Slices` | One row per slice in wheel order: slice ID, prize text, `Prize` or `No prize`, chance in percent, and stock (empty means no limit). Saving the wheel rewrites these rows. |
+| `Wheel Spins` | One row per spin: spin ID (the customer's request ID, so a retried spin is not counted twice), time, spin round, phone, customer name, slice, prize, prize code, valid-until time, status (`Unused`, `Redeemed`, or `No prize`), and when the prize was given. Created on the first spin. |
 
 The same Apps Script project uses a single script lock for order and point changes. The Sheet batch commits the order and linked points event together. Repeating the same completion or redemption request returns the saved result. Staff see active orders before completed orders, and the storefront refreshes balances and activity while open. SMS sessions use Apps Script cache and may require a fresh sign-in when a session expires. [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service) · [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch) · [Apps Script Cache](https://developers.google.com/apps-script/reference/cache/cache)
 
@@ -81,20 +89,29 @@ The same Apps Script project uses a single script lock for order and point chang
 | `assets/css/theme.css` | Reusable brand palette, fixed pixel typography classes, and component styles |
 | `assets/css/admin.css` | Dashboard layout and responsive styles |
 | `assets/css/shop.css` | Customer site layout and responsive styles |
+| `assets/css/icons.css` | Site icons, generated by `scripts/build-icons.mjs` |
 | `assets/js/admin.js` | Catalog, photos, and order interface |
-| `assets/js/shop.js` | Customer menu, cart, points, and reward activity |
+| `assets/js/admin-visits.js` | Stamp card setup, counter QR, and customer stamp cards |
+| `assets/js/admin-wheel.js` | Wheel setup, rounds, poster link and QR, prize lookup, and spin list |
+| `assets/js/wheel.js` | Draws and animates the prize wheel on the customer site and in the dashboard preview |
+| `assets/js/shop.js` | Customer sign-in, menu, order, points, stamp card, and My orders |
+| `assets/js/select.js` | Site-styled dropdowns: every `<select>` keeps working underneath, the list always opens downward, and long lists get a search box |
 | `assets/js/data.js` | Google Apps Script adapter and shared preview data |
-| `assets/js/workflow.js` | Shared phone, order, and loyalty rules |
+| `assets/js/workflow.js` | Shared phone, order, loyalty, stamp card, and wheel rules |
 | `apps-script/` | Sheets-backed server and manifest |
 | `index.html` | Customer site |
 
 ## Storefront styling
 
+**Type and icons.** Every page uses Montserrat from Google Fonts. Icons come from [Phosphor Icons](https://phosphoricons.com) (MIT license), bold weight, with filled versions for the stamps, the star and the map pin. They are SVG masks in `assets/css/icons.css`, painted in the text color, so they stay sharp at any size. Markup keeps short names such as `<i class="bi bi-bag">`. To add or change an icon, edit the list in `scripts/build-icons.mjs`. Then, in an empty folder outside the repo, run `npm pack @phosphor-icons/core` and unpack the archive with `tar -xzf`. Back in the repo, run `node scripts/build-icons.mjs <that folder>/package/assets`.
+
+The Apps Script build inlines `icons.css` with the other styles.
+
 The storefront uses illustrative café photography generated with the built-in ImageGen tool. Each scene features items from the catalog. Staff manage individual product photos in the admin catalog.
 
 ### Espresso and basbousa
 
-`assets/images/barrak-espresso-basbousa.jpg` is the sign-in photograph.
+`assets/images/barrak-espresso-basbousa.jpg` was the sign-in photograph. The sign-in page now uses the plain brand green with the logo, so the photo is no longer shown or bundled.
 
 > Use case: photorealistic-natural. A single professional 3:2 landscape editorial food photograph for the sign-in page of Barrak, a Lebanese pastry and coffee shop. Show two actual menu items: a single espresso in a small white ceramic demitasse on a deep burgundy saucer, and a thick, warm golden square of Lebanese basbousa semolina cake with a single blanched almond on top on a small warm-white plate. The cups and plates should be physically plausible and precisely styled. On a light honey-toned wood café table near the window, with warm daylight and a softly blurred muted sage café wall. Place the espresso slightly behind and left of the basbousa. Use natural product scale and enough room on all sides for a centered website crop. Restrained, independent coffee shop editorial photography with natural cake texture and direct focus on the food. Keep the tabletop free of unnecessary props. No hands, printed text, lettering, logos, product packaging, montage, or graphic overlays.
 

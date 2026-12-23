@@ -4,55 +4,62 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Barrak Admin</title>
+  <link rel="icon" type="image/png" href="../assets/images/barrak-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
   <link rel="stylesheet" href="../assets/css/theme.css">
+  <link rel="stylesheet" href="../assets/css/icons.css">
   <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
-<body>
-  <main class="staff-sign-in card" id="staff-sign-in" hidden>
-    <div class="card-body">
-      <h1 class="section-title">Barrak staff sign-in</h1>
+<body data-page="catalog">
+  <main class="staff-sign-in" id="staff-sign-in" hidden>
+    <div class="staff-sign-in-card">
+      <span class="brand-mark staff-sign-in-mark"><img src="../assets/images/barrak-logo.png" alt="Barrak Pastry &amp; Coffee Shop"></span>
+      <h1 class="section-title">Staff sign-in</h1>
+      <p class="text-small text-muted-brand mb-0">Enter the staff access code to open the dashboard.</p>
       <form id="staff-sign-in-form">
-        <label class="form-label mt-2" for="staff-access-code">Staff access code</label>
+        <label class="form-label" for="staff-access-code">Staff access code</label>
         <input class="form-control" id="staff-access-code" type="password" autocomplete="current-password" maxlength="256" required>
         <p class="text-small order-message" id="staff-sign-in-error" role="alert" hidden></p>
-        <button class="btn btn-brand w-100 mt-3" type="submit">Sign in</button>
+        <button class="btn btn-brand w-100" type="submit">Sign in</button>
       </form>
     </div>
   </main>
   <a class="visually-hidden-focusable skip-link" href="#main-content">Skip to content</a>
 
   <div class="admin-layout">
-    <aside class="offcanvas-lg offcanvas-start sidebar" id="navigation" tabindex="-1" aria-labelledby="brand-name">
-      <div class="sidebar-header">
-        <div class="brand">
-          <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
-          <span>
-            <span class="brand-name" id="brand-name">Barrak</span>
-            <span class="brand-caption text-small">Staff dashboard</span>
-          </span>
-        </div>
-        <button class="btn-close d-lg-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#navigation" aria-label="Close navigation"></button>
+    <aside class="sidebar" id="navigation" aria-labelledby="brand-name">
+      <div class="brand">
+        <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
+        <span>
+          <span class="brand-name" id="brand-name">Barrak</span>
+          <span class="brand-caption text-small">Staff dashboard</span>
+        </span>
       </div>
-      <nav class="nav nav-pills flex-column sidebar-nav" aria-label="Admin navigation">
+      <nav class="sidebar-nav" aria-label="Admin navigation">
+        <p class="nav-group">Counter</p>
         <button class="nav-link active" type="button" data-view="catalog" aria-current="page">
-          <i class="bi bi-grid" aria-hidden="true"></i> Catalog
+          <i class="bi bi-grid" aria-hidden="true"></i><span>Catalog</span>
         </button>
         <button class="nav-link" type="button" data-view="orders">
-          <i class="bi bi-receipt" aria-hidden="true"></i> Orders
+          <i class="bi bi-receipt" aria-hidden="true"></i><span>Orders</span>
+          <span class="nav-count" hidden><span class="nav-count-number"></span><span class="visually-hidden"> active</span></span>
         </button>
+        <p class="nav-group">Loyalty</p>
         <button class="nav-link" type="button" data-view="customers">
-          <i class="bi bi-person" aria-hidden="true"></i> Customers
-        </button>
-        <button class="nav-link" type="button" data-view="exchange-rate">
-          <i class="bi bi-currency-exchange" aria-hidden="true"></i> Exchange rate
+          <i class="bi bi-person" aria-hidden="true"></i><span>Customers</span>
         </button>
         <button class="nav-link" type="button" data-view="visits">
-          <i class="bi bi-qr-code" aria-hidden="true"></i> Shop visits
+          <i class="bi bi-qr-code" aria-hidden="true"></i><span>Shop visits</span>
+        </button>
+        <button class="nav-link" type="button" data-view="wheel">
+          <i class="bi bi-gift" aria-hidden="true"></i><span>Spin the wheel</span>
+        </button>
+        <p class="nav-group">Settings</p>
+        <button class="nav-link" type="button" data-view="exchange-rate">
+          <i class="bi bi-currency-exchange" aria-hidden="true"></i><span>Exchange rate</span>
         </button>
       </nav>
     </aside>
@@ -60,15 +67,16 @@
     <div class="workspace">
       <header class="workspace-header">
         <div class="header-inner">
-          <div class="d-flex align-items-center gap-3">
-            <button class="btn btn-icon d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#navigation" aria-controls="navigation" aria-label="Open navigation">
-              <i class="bi bi-list" aria-hidden="true"></i>
-            </button>
+          <div class="header-title">
+            <span class="brand-mark header-mark" aria-hidden="true"><img src="../assets/images/barrak-logo.png" alt=""></span>
+            <span class="header-brand">Barrak</span>
             <p class="breadcrumb-line text-small"><span>Admin</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="page-crumb">Catalog</strong></p>
           </div>
-          <div class="d-flex align-items-center gap-2">
+          <div class="header-actions">
             <span class="source-label text-small" id="source-label"><i class="bi bi-database" aria-hidden="true"></i><span id="source-name">Loading data</span></span>
-            <button class="btn btn-soft" id="staff-sign-out" type="button" hidden>Sign out</button>
+            <button class="btn btn-soft header-sign-out" id="staff-sign-out" type="button" aria-label="Sign out" hidden>
+              <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span class="header-action-label">Sign out</span>
+            </button>
             <button class="btn btn-icon" id="refresh" type="button" aria-label="Refresh data" title="Refresh data">
               <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
             </button>
@@ -83,8 +91,8 @@
             <p class="text-small text-muted-brand mb-0" id="catalog-stats" aria-label="Catalog summary">
               <span><strong id="item-count">—</strong> items</span>
               <span><strong id="category-count">—</strong> categories</span>
-              <span><strong id="photo-count">—</strong> with photos</span>
             </p>
+            <p class="text-small text-muted-brand mb-0" id="page-intro" hidden></p>
           </div>
           <button class="btn btn-brand" id="new-order" type="button" disabled>
             <i class="bi bi-plus-lg" aria-hidden="true"></i><span>New order</span>
@@ -102,14 +110,9 @@
                   <h2 class="subtitle mb-1" id="items-heading">Items</h2>
                   <p class="text-small text-muted-brand mb-0" id="results-count" role="status">Loading menu…</p>
                 </div>
-                <div class="d-flex flex-wrap justify-content-end gap-2">
-                  <button class="btn btn-soft mobile-order" id="view-order" type="button" hidden>
-                    <i class="bi bi-bag" aria-hidden="true"></i> Order <span id="mobile-quantity"></span>
-                  </button>
-                  <button class="btn btn-soft" id="add-item" type="button" disabled>
-                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
-                  </button>
-                </div>
+                <button class="btn btn-soft" id="add-item" type="button" disabled>
+                  <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
+                </button>
               </div>
               <div class="catalog-filters">
                 <div class="search-field">
@@ -138,21 +141,33 @@
               </nav>
             </section>
 
-            <aside class="card order-panel" id="order-panel" aria-labelledby="order-heading">
+            <aside class="card order-panel offcanvas-md offcanvas-bottom" id="order-panel" tabindex="-1" aria-labelledby="order-heading">
               <div class="card-header order-header">
                 <h2 class="subtitle mb-0" id="order-heading" tabindex="-1">Current order</h2>
+                <div class="order-header-actions">
+                  <button class="btn btn-soft btn-sm" id="add-custom-item" type="button" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> Custom item</button>
+                  <button class="btn-close d-md-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#order-panel" aria-label="Close order"></button>
+                </div>
               </div>
               <div class="card-body order-body">
-                <p class="text-small text-muted-brand mb-0" id="order-empty">Tap an item to add it to the sale.</p>
+                <p class="text-small text-muted-brand mb-0" id="order-empty">Tap an item to add it to the sale, or add a custom item.</p>
                 <ul class="list-group list-group-flush order-lines" id="order-lines" aria-label="Items in this order" hidden></ul>
               </div>
               <div class="card-footer order-footer">
                 <div class="order-summary"><span class="text-small">Total quantity</span><strong id="order-quantity">0</strong></div>
+                <div class="order-summary order-total" id="order-total-row" hidden>
+                  <span class="text-small">Total</span>
+                  <span class="text-end"><strong class="d-block" id="order-total">USD 0.00</strong><span class="text-small text-muted-brand" id="order-total-lbp"></span></span>
+                </div>
                 <button class="btn btn-brand w-100" id="save-order" type="button" disabled><i class="bi bi-check2" aria-hidden="true"></i><span>Complete sale</span></button>
                 <p class="text-small order-message" id="order-message" role="status" hidden></p>
               </div>
             </aside>
           </div>
+          <button class="btn btn-brand order-bar" id="view-order" type="button" aria-controls="order-panel" hidden>
+            <span class="order-bar-summary"><i class="bi bi-bag" aria-hidden="true"></i><span id="mobile-quantity"></span></span>
+            <span class="order-bar-action">View order <i class="bi bi-chevron-up" aria-hidden="true"></i></span>
+          </button>
         </section>
 
         <section class="card orders-view" id="orders-view" aria-labelledby="orders-heading" hidden>
@@ -167,7 +182,7 @@
             <p class="copy text-muted-brand mb-0">Choose another status to see more orders.</p>
           </div>
           <div class="table-responsive" id="orders-table" hidden>
-            <table class="table align-middle mb-0">
+            <table class="table align-middle mb-0 stack-table orders-table">
               <thead><tr><th scope="col">Order</th><th scope="col">Type</th><th scope="col">Customer</th><th scope="col">Saved at</th><th scope="col">Quantity</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
               <tbody id="orders-rows"></tbody>
             </table>
@@ -176,11 +191,10 @@
 
         <section class="card customer-account" id="customers-view" aria-labelledby="customers-heading" hidden>
           <div class="card-header orders-heading">
-            <h2 class="section-title" id="customers-heading">Loyalty lookup</h2>
-            <p class="text-small text-muted-brand mb-0">Look up a phone number to see the customer’s points and orders.</p>
+            <h2 class="subtitle mb-0" id="customers-heading">Find a customer</h2>
           </div>
           <div class="card-body">
-            <form id="customer-search">
+            <form class="customer-search" id="customer-search">
               <div class="phone-fields" id="lookup-phone-fields">
                 <div>
                   <label class="form-label" for="lookup-country">Country code</label>
@@ -196,12 +210,12 @@
                   </div>
                 </div>
               </div>
-              <button class="btn btn-soft mt-2" type="submit">Look up</button>
+              <button class="btn btn-brand customer-search-submit" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Look up</button>
             </form>
             <p class="text-small order-message" id="customer-feedback" role="status" hidden></p>
             <div class="customer-metadata" id="customer-metadata" hidden>
               <div>
-                <h3 class="subtitle" id="customer-name"></h3>
+                <h3 class="subtitle" id="customer-name" tabindex="-1"></h3>
                 <p class="text-small text-muted-brand mb-0" id="customer-number"></p>
               </div>
               <div class="text-end">
@@ -210,6 +224,23 @@
                 <p class="text-small text-muted-brand mb-0" id="customer-pending" hidden></p>
               </div>
             </div>
+            <div class="customer-stamps" id="customer-stamps" hidden>
+              <div class="customer-section-head">
+                <p class="text-small text-muted-brand mb-0">Stamp card</p>
+                <span class="text-small fw-bold" id="customer-stamp-label"></span>
+              </div>
+              <div class="customer-stamps-row">
+                <span id="customer-stamp-slots"></span>
+                <button class="btn btn-brand" id="give-stamp-gift" type="button" hidden>Give gift</button>
+              </div>
+            </div>
+            <section class="customer-wheel" id="customer-wheel" aria-labelledby="customer-wheel-title" hidden>
+              <div class="customer-section-head">
+                <p class="text-small text-muted-brand mb-0" id="customer-wheel-title">Spin the wheel</p>
+                <span class="text-small fw-bold" id="customer-wheel-status"></span>
+              </div>
+              <ul class="customer-prize-list" id="customer-wheel-prizes"></ul>
+            </section>
             <p class="text-small text-muted-brand mt-2 mb-0" id="customer-sync-error" role="status" hidden></p>
             <form class="redemption-form" id="cashier-redemption" hidden>
               <label class="form-label" for="reward-points">Points to redeem</label>
@@ -252,12 +283,13 @@
             <div class="col-xl-6">
               <form class="card h-100" id="visit-program-form">
                 <div class="card-body">
-                  <h2 class="subtitle">Visit reward</h2>
-                  <label class="form-label mt-2" for="visit-target">Visits needed</label>
-                  <input class="form-control" id="visit-target" type="number" inputmode="numeric" min="1" step="1" value="7" required>
-                  <label class="form-label mt-3" for="visit-gift">Gift or promotion</label>
-                  <input class="form-control" id="visit-gift" type="text" maxlength="120" required>
-                  <button class="btn btn-brand mt-3" id="save-visit-program" type="submit" disabled>Save visit reward</button>
+                  <h2 class="subtitle">Stamp card</h2>
+                  <p class="text-small text-muted-brand mb-2">Customers get one stamp per day when they scan the shop QR. A full card earns a free gift that the cashier chooses, and the card starts again.</p>
+                  <label class="form-label mt-2" for="visit-target">Stamps for a gift</label>
+                  <input class="form-control" id="visit-target" type="number" inputmode="numeric" min="1" max="20" step="1" value="7" required>
+                  <label class="form-label mt-3" for="visit-gift">Gift shown to customers <span class="text-muted-brand fw-normal">(optional)</span></label>
+                  <input class="form-control" id="visit-gift" type="text" maxlength="120" placeholder="A free coffee or pastry">
+                  <button class="btn btn-brand mt-3" id="save-visit-program" type="submit" disabled>Save stamp card</button>
                 </div>
               </form>
             </div>
@@ -265,7 +297,7 @@
               <section class="card h-100" aria-labelledby="visit-qr-title">
                 <div class="card-body">
                   <h2 class="subtitle" id="visit-qr-title">Shop QR code</h2>
-                  <p class="text-small text-muted-brand mb-2" id="visit-qr-note">Save a visit reward to generate the QR code for the counter.</p>
+                  <p class="text-small text-muted-brand mb-2" id="visit-qr-note">Save the stamp card to generate the QR code for the counter.</p>
                   <div id="visit-qr-content" hidden>
                     <div class="d-flex align-items-start gap-3 flex-wrap">
                       <img id="visit-qr-image" width="144" height="144" alt="Barrak shop visit QR code" hidden>
@@ -284,20 +316,144 @@
           <p class="text-small order-message mb-3" id="visit-admin-feedback" role="status" hidden></p>
           <section class="card" aria-labelledby="visit-customers-title">
             <div class="card-header orders-heading">
-              <h2 class="subtitle mb-2" id="visit-customers-title">Customer visits</h2>
+              <h2 class="subtitle mb-2" id="visit-customers-title">Customer stamp cards</h2>
               <label class="visually-hidden" for="visit-customer-search">Search customers by name or phone</label>
               <input class="form-control" id="visit-customer-search" type="search" placeholder="Search by name or phone">
             </div>
             <div class="table-responsive">
-              <table class="table align-middle mb-0">
-                <thead><tr><th scope="col">Customer</th><th scope="col">Total visits</th><th scope="col">Gifts given</th><th scope="col">Current reward</th></tr></thead>
+              <table class="table align-middle mb-0 stack-table visits-table">
+                <thead><tr><th scope="col">Customer</th><th scope="col">Stamp card</th><th scope="col">All visits</th><th scope="col">Gifts given</th><th scope="col"><span class="visually-hidden">Gift</span></th></tr></thead>
                 <tbody id="visit-customer-rows"></tbody>
               </table>
             </div>
             <p class="text-small text-muted-brand m-3" id="visit-customers-empty">Loading customers…</p>
           </section>
         </section>
+
+        <section id="wheel-view" aria-label="Spin the wheel" hidden>
+          <div class="wheel-admin">
+            <form class="card wheel-setup" id="wheel-form" novalidate>
+              <div class="card-header orders-heading wheel-setup-header">
+                <div>
+                  <h2 class="subtitle mb-1" id="wheel-setup-title" tabindex="-1">Wheel setup</h2>
+                  <p class="text-small text-muted-brand mb-0" id="wheel-status-note">Loading the wheel…</p>
+                </div>
+                <div class="form-check form-switch wheel-switch">
+                  <input class="form-check-input" id="wheel-active" type="checkbox" role="switch" disabled>
+                  <label class="form-check-label" for="wheel-active">Show the wheel to customers</label>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="slice-head text-small" aria-hidden="true">
+                  <span>Slice</span><span>Type</span><span>Chance</span><span>Stock</span><span>Won</span><span></span>
+                </div>
+                <ol class="slice-list" id="wheel-slices" aria-label="Wheel slices"></ol>
+                <div class="slice-foot">
+                  <button class="btn btn-soft" id="add-wheel-slice" type="button" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> Add slice</button>
+                  <p class="text-small mb-0 chance-total" id="wheel-chance-total" aria-live="polite"></p>
+                </div>
+                <p class="text-small text-muted-brand mb-0 mt-2">Chances must add up to 100%. Stock is how many of a prize can be won until you reset spins; leave it empty for no limit. When a prize runs out, its chance moves to the other slices.</p>
+                <div class="wheel-valid">
+                  <label class="form-label" for="wheel-valid-days">Prize can be collected for</label>
+                  <div class="input-group">
+                    <input class="form-control" id="wheel-valid-days" type="number" inputmode="numeric" min="1" max="90" step="1" required disabled>
+                    <span class="input-group-text">days</span>
+                  </div>
+                </div>
+                <p class="text-small order-message" id="wheel-form-error" role="alert" hidden></p>
+                <div class="wheel-form-actions">
+                  <button class="btn btn-brand" id="save-wheel" type="submit" disabled>Save wheel</button>
+                  <button class="btn btn-soft" id="reset-wheel-form" type="button" hidden>Discard changes</button>
+                </div>
+              </div>
+            </form>
+
+            <aside class="card wheel-side" aria-labelledby="wheel-preview-title">
+              <div class="card-body">
+                <h2 class="subtitle" id="wheel-preview-title">What customers see</h2>
+                <div class="wheel-preview" id="wheel-preview"></div>
+                <dl class="wheel-numbers">
+                  <div><dt>Spins</dt><dd id="wheel-round-spins">—</dd></div>
+                  <div><dt>Prizes won</dt><dd id="wheel-round-won">—</dd></div>
+                  <div><dt>Prizes given</dt><dd id="wheel-round-given">—</dd></div>
+                </dl>
+                <div class="wheel-round">
+                  <p class="text-small text-muted-brand mb-2" id="wheel-round-note">Each phone number can spin once until you reset spins.</p>
+                  <button class="btn btn-soft w-100" id="start-wheel-round" type="button" disabled><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Reset spins</button>
+                  <div class="redemption-confirm" id="wheel-round-confirm" hidden>
+                    <p class="text-small mb-2" id="wheel-round-confirm-text" tabindex="-1">Every phone number will be able to spin once more, and the won counts start from zero. Prize codes already won stay valid until they expire.</p>
+                    <button class="btn btn-soft" id="cancel-wheel-round" type="button">Cancel</button>
+                    <button class="btn btn-brand" id="confirm-wheel-round" type="button">Reset spins</button>
+                  </div>
+                </div>
+                <div class="wheel-link">
+                  <label class="form-label" for="wheel-link">Link for posters and QR codes</label>
+                  <div class="input-group">
+                    <input class="form-control" id="wheel-link" type="url" readonly>
+                    <button class="btn btn-soft" id="copy-wheel-link" type="button">Copy</button>
+                  </div>
+                  <p class="text-small text-muted-brand mt-2 mb-0">It opens the customer site, asks the customer to sign in, then shows the wheel.</p>
+                  <div class="wheel-qr">
+                    <img id="wheel-qr-image" width="112" height="112" alt="QR code that opens the wheel" hidden>
+                    <a class="btn btn-soft" id="download-wheel-qr" download="barrak-spin-the-wheel.gif" hidden><i class="bi bi-download" aria-hidden="true"></i> Download QR</a>
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <p class="text-small wheel-feedback mb-3" id="wheel-feedback" role="status" hidden></p>
+
+          <section class="card wheel-give" aria-labelledby="wheel-give-title">
+            <div class="card-body">
+              <h2 class="subtitle mb-1" id="wheel-give-title">Give a prize</h2>
+              <p class="text-small text-muted-brand">Type the prize code the customer shows on their phone.</p>
+              <form class="wheel-code-form" id="wheel-code-form" novalidate>
+                <label class="visually-hidden" for="wheel-code">Prize code</label>
+                <input class="form-control wheel-code-input" id="wheel-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="Prize code, e.g. K7QM4X" aria-describedby="wheel-code-error">
+                <button class="btn btn-brand" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Find prize</button>
+              </form>
+              <p class="text-small order-message" id="wheel-code-error" role="alert" hidden></p>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="wheel-spins-title">
+            <div class="card-header orders-heading">
+              <h2 class="subtitle mb-2" id="wheel-spins-title">Spins</h2>
+              <div class="wheel-spins-tools">
+                <label class="visually-hidden" for="wheel-spin-search">Search spins by name, phone, prize or code</label>
+                <input class="form-control" id="wheel-spin-search" type="search" placeholder="Search by name, phone, prize or code">
+                <label class="visually-hidden" for="wheel-spin-filter">Show spins</label>
+                <select class="form-select" id="wheel-spin-filter" data-search="off">
+                  <option value="">All spins</option>
+                  <option value="Unused">Not collected</option>
+                  <option value="Redeemed">Collected</option>
+                  <option value="Expired">Expired</option>
+                  <option value="No prize">No prize</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="table align-middle mb-0 stack-table spins-table">
+                <thead><tr><th scope="col">Customer</th><th scope="col">Prize</th><th scope="col">Code</th><th scope="col">Spun</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Give</span></th></tr></thead>
+                <tbody id="wheel-spin-rows"></tbody>
+              </table>
+            </div>
+            <p class="text-small text-muted-brand m-3" id="wheel-spins-empty">Loading spins…</p>
+            <button class="btn btn-soft mx-3 mb-3" id="wheel-more-spins" type="button" hidden>Show more spins</button>
+          </section>
+        </section>
       </main>
+
+      <nav class="tab-bar" aria-label="Admin sections">
+        <button class="tab-link active" type="button" data-view="catalog" aria-current="page"><i class="bi bi-grid" aria-hidden="true"></i><span>Catalog</span></button>
+        <button class="tab-link" type="button" data-view="orders"><i class="bi bi-receipt" aria-hidden="true"></i><span>Orders</span>
+          <span class="nav-count" hidden><span class="nav-count-number"></span><span class="visually-hidden"> active</span></span></button>
+        <button class="tab-link" type="button" data-view="customers"><i class="bi bi-person" aria-hidden="true"></i><span>Customers</span></button>
+        <button class="tab-link" type="button" data-view="visits"><i class="bi bi-qr-code" aria-hidden="true"></i><span>Visits</span></button>
+        <button class="tab-link" type="button" data-view="wheel"><i class="bi bi-gift" aria-hidden="true"></i><span>Wheel</span></button>
+        <button class="tab-link" type="button" data-view="exchange-rate"><i class="bi bi-currency-exchange" aria-hidden="true"></i><span>Rate</span></button>
+      </nav>
     </div>
   </div>
 
@@ -350,6 +506,102 @@
     </div>
   </div>
 
+  <div class="modal fade" id="custom-item-modal" tabindex="-1" aria-labelledby="custom-item-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="custom-item-form" novalidate>
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="custom-item-title">Custom item</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-small text-muted-brand mb-3">For made-to-order items that are not in the catalog, such as a custom cake. It is added to this sale only.</p>
+          <div class="mb-3">
+            <label class="form-label" for="custom-item-name">Item name</label>
+            <input class="form-control" id="custom-item-name" type="text" maxlength="80" placeholder="Custom birthday cake" autocomplete="off" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="custom-item-details">Details <span class="text-muted-brand fw-normal">(optional)</span></label>
+            <textarea class="form-control" id="custom-item-details" rows="2" maxlength="200" placeholder="Chocolate, 2 kg, “Happy Birthday Rana”"></textarea>
+          </div>
+          <div class="custom-item-numbers">
+            <div>
+              <label class="form-label" for="custom-item-price">Price each</label>
+              <div class="input-group">
+                <span class="input-group-text">USD</span>
+                <input class="form-control" id="custom-item-price" type="number" inputmode="decimal" min="0.01" max="100000" step="0.01" placeholder="0.00" aria-describedby="custom-item-lbp" required>
+              </div>
+              <p class="text-small text-muted-brand mt-1 mb-0" id="custom-item-lbp"></p>
+            </div>
+            <div>
+              <label class="form-label" for="custom-item-quantity">Quantity</label>
+              <input class="form-control" id="custom-item-quantity" type="number" inputmode="numeric" min="1" max="99" step="1" value="1" required>
+            </div>
+          </div>
+          <p class="text-small order-message mt-2" id="custom-item-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" type="submit">Add to sale</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="stamp-gift-modal" tabindex="-1" aria-labelledby="stamp-gift-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="stamp-gift-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="stamp-gift-title">Give stamp card gift</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="copy mb-1" id="stamp-gift-customer"></p>
+          <div class="mb-3" id="stamp-gift-slots"></div>
+          <label class="form-label" for="stamp-gift-choice">Gift given</label>
+          <input class="form-control" id="stamp-gift-choice" type="text" maxlength="120" autocomplete="off" aria-describedby="stamp-gift-picks-label" required>
+          <div class="gift-picks" id="stamp-gift-picks" role="group" aria-labelledby="stamp-gift-picks-label">
+            <span class="text-small text-muted-brand" id="stamp-gift-picks-label">Quick pick:</span>
+            <button class="btn btn-soft btn-sm" type="button">Coffee</button>
+            <button class="btn btn-soft btn-sm" type="button">Espresso</button>
+            <button class="btn btn-soft btn-sm" type="button">Pastry</button>
+            <button class="btn btn-soft btn-sm" type="button">Arabic sweets</button>
+          </div>
+          <p class="text-small text-muted-brand mt-2 mb-0">Confirm after handing over the gift. The customer’s stamp card goes back to zero.</p>
+          <p class="text-small order-message mt-2" id="stamp-gift-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="confirm-stamp-gift" type="submit">Give gift and reset card</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="wheel-prize-modal" tabindex="-1" aria-labelledby="wheel-prize-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="wheel-prize-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="wheel-prize-title">Give wheel prize</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <dl class="prize-details">
+            <div><dt>Prize</dt><dd id="wheel-prize-name"></dd></div>
+            <div><dt>Customer</dt><dd id="wheel-prize-customer"></dd></div>
+            <div><dt>Code</dt><dd class="prize-code" id="wheel-prize-code"></dd></div>
+            <div><dt>Valid until</dt><dd id="wheel-prize-valid"></dd></div>
+          </dl>
+          <p class="text-small text-muted-brand mb-0" id="wheel-prize-note">Confirm after handing over the prize. The code can only be used once.</p>
+          <p class="text-small order-message mt-2" id="wheel-prize-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="confirm-wheel-prize" type="submit">Prize given</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div class="modal fade" id="photo-modal" tabindex="-1" aria-labelledby="photo-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="photo-form">
@@ -358,13 +610,33 @@
           <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
-          <p class="copy mb-3" id="photo-item"></p>
-          <label class="form-label" for="photo-upload">Upload a photo</label>
-          <input class="form-control" id="photo-upload" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help">
-          <p class="text-small text-muted-brand mt-2 mb-0" id="photo-help">Choose a JPEG, PNG, or WebP file up to 15 MB.</p>
-          <div class="form-check mt-3" id="photo-remove-option" hidden>
+          <div class="photo-item">
+            <span class="photo-item-thumb" id="photo-current-thumb"><img id="photo-current" alt="" hidden><i class="bi bi-image" aria-hidden="true"></i></span>
+            <div class="photo-item-text">
+              <p class="subtitle mb-0" id="photo-item"></p>
+              <p class="text-small text-muted-brand mb-0" id="photo-item-meta"></p>
+            </div>
+          </div>
+          <input class="photo-input" id="photo-upload" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help">
+          <label class="photo-drop" id="photo-drop" for="photo-upload">
+            <span class="photo-drop-empty" id="photo-drop-empty">
+              <span class="photo-drop-icon"><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i></span>
+              <span class="photo-drop-title">Drag a photo here</span>
+              <span class="photo-drop-or">or</span>
+              <span class="btn btn-soft photo-drop-button"><i class="bi bi-folder2-open" aria-hidden="true"></i> Choose photo</span>
+            </span>
+            <img class="photo-drop-preview" id="photo-preview" alt="" hidden>
+          </label>
+          <div class="photo-file" id="photo-file" hidden>
+            <i class="bi bi-file-earmark-image" aria-hidden="true"></i>
+            <span class="photo-file-name" id="photo-file-name"></span>
+            <span class="text-small text-muted-brand" id="photo-file-size"></span>
+            <label class="btn btn-soft btn-sm ms-auto" for="photo-upload">Change</label>
+          </div>
+          <p class="text-small text-muted-brand mt-2 mb-0" id="photo-help">JPEG, PNG, or WebP up to 15 MB. A square or landscape photo looks best on the menu.</p>
+          <div class="photo-remove" id="photo-remove-option" hidden>
             <input class="form-check-input" id="photo-remove" type="checkbox">
-            <label class="form-check-label text-small" for="photo-remove">Remove current photo</label>
+            <label class="form-check-label" for="photo-remove"><i class="bi bi-trash3" aria-hidden="true"></i> Remove the current photo</label>
           </div>
           <p class="text-small order-message mt-2" id="photo-error" role="alert" hidden></p>
         </div>
@@ -394,7 +666,7 @@
               <label class="form-label" for="edit-item-search">Search menu items</label>
               <input class="form-control mb-2" id="edit-item-search" type="search" placeholder="Search by name or ID" autocomplete="off">
               <div class="input-group">
-                <select class="form-select" id="edit-item-choice" aria-label="Menu item"></select>
+                <select class="form-select" id="edit-item-choice" aria-label="Menu item" data-search="off"></select>
                 <button class="btn btn-soft" id="add-edit-item" type="button" disabled>Add item</button>
               </div>
             </div>
@@ -465,12 +737,15 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.19/bundle/libphonenumber-min.js" integrity="sha384-AVZdq9w31r15oPXFH/t9/M3oJM90Zw/0woqKEoaYgq3vmLBLmnghdNNmU6fKwxbp" crossorigin="anonymous"></script>
   <script src="../assets/js/workflow.js"></script>
+  <script src="../assets/js/select.js"></script>
   <script src="../assets/js/phone.js"></script>
   <script src="../assets/js/data.js"></script>
   <script src="../assets/js/catalog.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
+  <script src="../assets/js/wheel.js"></script>
   <script src="../assets/js/admin-visits.js"></script>
+  <script src="../assets/js/admin-wheel.js"></script>
   <script src="../assets/js/admin.js"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ const barrakPhone = (() => {
   const names = new Intl.DisplayNames(['en'], { type: 'region' });
   const countries = (library?.getCountries() || []).map(code => ({
     code,
+    calling: library.getCountryCallingCode(code),
     label: `${names.of(code)} (+${library.getCountryCallingCode(code)})`
   })).sort((a, b) => a.label.localeCompare(b.label, 'en'));
 
@@ -10,12 +11,17 @@ const barrakPhone = (() => {
     const country = container.querySelector('select');
     const input = container.querySelector('input');
     const prefix = container.querySelector('.phone-prefix');
+    country.dataset.searchLabel ||= 'Search countries';
     if (countries.length) {
-      country.replaceChildren(...countries.map(({ code, label }) => new Option(label, code, code === 'LB', code === 'LB')));
+      country.replaceChildren(...countries.map(({ code, calling, label }) => {
+        const option = new Option(label, code, code === 'LB', code === 'LB');
+        option.dataset.short = `+${calling}`;
+        return option;
+      }));
     }
 
     function refresh() {
-      prefix.textContent = `+${library?.getCountryCallingCode(country.value) || '961'}`;
+      if (prefix) prefix.textContent = `+${library?.getCountryCallingCode(country.value) || '961'}`;
       input.placeholder = country.value === 'LB' ? '71 234 567' : 'Local number';
     }
 
