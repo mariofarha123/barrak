@@ -36,6 +36,7 @@ const icons = {
   'person': 'user',
   'plus': 'plus',
   'plus-lg': 'plus',
+  'x-lg': 'x',
   'qr-code': 'qr-code',
   'qr-code-scan': 'qr-code',
   'receipt': 'receipt',

@@ -1290,10 +1290,23 @@
     refreshLoyaltyCustomer();
   });
   byId('confirm-redemption').addEventListener('click', confirmRedemption);
-  byId('refresh').addEventListener('click', () => {
-    load();
-    refreshLoyaltyCustomer();
-    barrakVisits.load();
+  // Refresh reloads every section at once: menu, orders, exchange rate, the customer being looked up,
+  // shop visits and the wheel. Work in progress (the current order, unsaved edits) stays as it is.
+  // The icon turns until everything has loaded, for at least a moment so the refresh is seen.
+  byId('refresh').addEventListener('click', async () => {
+    const button = byId('refresh');
+    if (button.classList.contains('is-refreshing')) return;
+    button.classList.add('is-refreshing');
+    announce('Refreshing…');
+    try {
+      await Promise.all([
+        Promise.allSettled([load(), refreshLoyaltyCustomer(), barrakVisits.load(), barrakWheelAdmin.load()]),
+        new Promise(resolve => window.setTimeout(resolve, 600))
+      ]);
+      announce('Everything is up to date.');
+    } finally {
+      button.classList.remove('is-refreshing');
+    }
   });
   exchangeRateForm.addEventListener('input', () => {
     exchangeRateDraft ??= { expected: state.exchangeRate };

@@ -9,9 +9,11 @@ const barrakCatalog = (() => {
       style: 'currency', currency, currencyDisplay: 'code'
     }).format(price);
     card.querySelector('.item-prices').hidden = false;
+    // Only the staff catalog has an LBP label; the customer menu shows USD alone.
+    const label = card.querySelector('.item-price-lbp');
+    if (!label) return;
     const rate = exchangeRate ?? lbpPerUsd;
     const equivalent = price * rate;
-    const label = card.querySelector('.item-price-lbp');
     label.hidden = !(currency === 'USD' && rate > 0 && Number.isFinite(equivalent));
     if (!label.hidden) {
       label.textContent = formatLbp.format(equivalent);

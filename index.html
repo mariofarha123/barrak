@@ -157,13 +157,7 @@
 
   <footer class="shop-footer" id="shop-footer" hidden>
     <div class="shop-shell footer-main">
-      <div class="footer-brand">
-        <span class="shop-logo footer-logo"><img src="./assets/images/barrak-logo.png" alt=""></span>
-        <div>
-          <p class="footer-name">Barrak</p>
-          <p class="text-small footer-caption">Pastry &amp; Coffee Shop</p>
-        </div>
-      </div>
+      <p class="footer-line">Deir El Ahmar, Lebanon</p>
       <ul class="footer-contact">
         <li><a class="footer-link footer-location" href="https://maps.app.goo.gl/rgbwBTC539u4knQR7" target="_blank" rel="noopener" title="Deir El Ahmar, Lebanon" aria-label="Barrak in Deir El Ahmar, Lebanon on Google Maps (opens in a new tab)"><i class="bi bi-geo-alt-fill" aria-hidden="true"></i></a></li>
         <li><a class="footer-link footer-instagram" href="https://www.instagram.com/barrak_dea/" target="_blank" rel="noopener" title="@barrak_dea on Instagram" aria-label="Barrak on Instagram, @barrak_dea (opens in a new tab)"><i class="bi bi-instagram" aria-hidden="true"></i></a></li>
@@ -183,7 +177,6 @@
           <h3 class="subtitle menu-card-name"></h3>
           <p class="item-prices text-small mt-1 mb-0" hidden>
             <strong class="item-price"></strong>
-            <span class="item-price-lbp text-muted-brand" hidden></span>
           </p>
         </div>
         <div class="menu-card-controls">
@@ -280,7 +273,7 @@
       <dl class="cart-totals">
         <div class="cart-total" id="cart-total-row" hidden>
           <dt>Total</dt>
-          <dd><strong id="cart-total"></strong><span class="text-small text-muted-brand" id="cart-total-lbp"></span></dd>
+          <dd><strong id="cart-total"></strong></dd>
         </div>
         <div>
           <dt class="text-small">Points at collection</dt>
@@ -294,30 +287,42 @@
   </aside>
 
   <div class="modal fade wheel-dialog" id="wheel-dialog" tabindex="-1" aria-labelledby="wheel-title" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
+    <div class="modal-dialog modal-fullscreen">
       <div class="modal-content">
-        <div class="modal-header">
-          <h2 class="section-title modal-title" id="wheel-title">Spin the wheel</h2>
-          <button class="btn-close" id="close-wheel" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <p class="wheel-intro" id="wheel-intro">One spin per phone number. If you win, show your prize code at the counter.</p>
-          <div class="wheel-stage">
-            <div class="wheel-canvas" id="wheel-canvas"></div>
-            <button class="wheel-spin-button" id="spin-wheel" type="button">Spin</button>
-          </div>
-          <p class="visually-hidden" id="wheel-live" role="status"></p>
-          <p class="wheel-error" id="wheel-error" role="alert" hidden></p>
-          <section class="wheel-result" id="wheel-result" aria-labelledby="wheel-result-title" hidden>
-            <h3 class="wheel-result-title" id="wheel-result-title" tabindex="-1"></h3>
-            <p class="wheel-result-text" id="wheel-result-text"></p>
-            <div class="wheel-ticket" id="wheel-ticket">
-              <span class="wheel-ticket-label">Prize code</span>
-              <strong class="wheel-ticket-code" id="wheel-result-code"></strong>
-              <span class="wheel-ticket-valid" id="wheel-result-valid"></span>
+        <header class="shop-header">
+          <div class="shop-shell shop-navbar">
+            <div class="shop-header-start">
+              <span class="shop-logo"><img src="./assets/images/barrak-logo.png" alt=""></span>
+              <div class="shop-greeting">
+                <span class="shop-greeting-time">One spin per phone number</span>
+                <h2 class="shop-greeting-name wheel-title" id="wheel-title">Spin the wheel</h2>
+              </div>
             </div>
-            <button class="btn btn-brand w-100" type="button" data-bs-dismiss="modal">Done</button>
-          </section>
+            <button class="btn shop-header-button" id="close-wheel" type="button" data-bs-dismiss="modal">
+              <i class="bi bi-x-lg" aria-hidden="true"></i><span class="shop-header-label">Close</span>
+            </button>
+          </div>
+        </header>
+        <div class="modal-body">
+          <div class="wheel-page">
+            <p class="wheel-intro" id="wheel-intro">Tap Spin. If you win, show your prize code at the counter.</p>
+            <div class="wheel-stage">
+              <div class="wheel-canvas" id="wheel-canvas"></div>
+              <button class="wheel-spin-button" id="spin-wheel" type="button">Spin</button>
+            </div>
+            <p class="visually-hidden" id="wheel-live" role="status"></p>
+            <p class="wheel-error" id="wheel-error" role="alert" hidden></p>
+            <section class="wheel-result" id="wheel-result" aria-labelledby="wheel-result-title" hidden>
+              <h3 class="wheel-result-title" id="wheel-result-title" tabindex="-1"></h3>
+              <p class="wheel-result-text" id="wheel-result-text"></p>
+              <div class="wheel-ticket" id="wheel-ticket">
+                <span class="wheel-ticket-label">Prize code</span>
+                <strong class="wheel-ticket-code" id="wheel-result-code"></strong>
+                <span class="wheel-ticket-valid" id="wheel-result-valid"></span>
+              </div>
+              <button class="btn btn-brand w-100" type="button" data-bs-dismiss="modal">Done</button>
+            </section>
+          </div>
         </div>
       </div>
     </div>

@@ -5,7 +5,6 @@
   const pickupLabels = { Open: 'Order received', Preparing: 'Preparing', Ready: 'Ready for pickup', Completed: 'Collected' };
   const pickupSteps = [['Open', 'Received'], ['Preparing', 'Preparing'], ['Ready', 'Ready'], ['Completed', 'Collected']];
   const number = new Intl.NumberFormat('en');
-  const lbp = new Intl.NumberFormat('en', { style: 'currency', currency: 'LBP', currencyDisplay: 'code', maximumFractionDigits: 0 });
   const money = currency => new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'code' });
   const date = new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Beirut'
@@ -15,7 +14,6 @@
   const cart = new Map();
   let customer = null;
   let catalog = new Map();
-  let exchangeRate = null;
   let visibleLimit = pageSize;
   let cartReady = false;
   let submittingOrder = false;
@@ -240,8 +238,11 @@
     wheelState = wheel;
     const strip = byId('open-wheel');
     const prize = wheel.prizes[0];
-    strip.hidden = !wheel.canSpin && !prize;
+    // Spun since staff last reset spins, with nothing left to collect: say so rather than hide the wheel.
+    const spun = wheel.open && !wheel.canSpin && !prize && Boolean(wheel.spin);
+    strip.hidden = !wheel.canSpin && !prize && !spun;
     strip.classList.toggle('has-prize', !wheel.canSpin && Boolean(prize));
+    strip.classList.toggle('spun', spun);
     if (wheel.canSpin) {
       byId('wheel-strip-title').textContent = 'Spin the wheel';
       byId('wheel-strip-text').textContent = prizeTeaser(wheel.slices);
@@ -249,6 +250,12 @@
     } else if (prize) {
       byId('wheel-strip-title').textContent = `You won ${prize.prize}`;
       byId('wheel-strip-text').textContent = `Code ${prize.code} · collect at the counter by ${prizeDate.format(new Date(prize.validUntil))}`;
+      byId('wheel-strip-action').textContent = 'View';
+    } else if (spun) {
+      const last = wheel.spin;
+      byId('wheel-strip-title').textContent = 'You’ve had your spin';
+      byId('wheel-strip-text').textContent = !last.win ? 'No prize this time. Thanks for playing!'
+        : last.status === 'Redeemed' ? `You collected ${last.prize}. Thanks for playing!` : `${last.prize} expired. Thanks for playing!`;
       byId('wheel-strip-action').textContent = 'View';
     }
     byId('shop-wheel-prizes').hidden = !wheel.prizes.length;
@@ -367,8 +374,49 @@
     if (element.textContent !== text) element.textContent = text;
   }
 
+  // Reveal on scroll: each part of the home page rises into place the first time it scrolls into view,
+  // in reading order when several arrive together. It plays once per part. When a search or filter
+  // redraws the menu, cards already on screen just appear, so typing never replays it.
+  // Skipped when the device asks for less motion.
+  const calmMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const revealer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    let order = 0;
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) continue;
+      revealer.unobserve(target);
+      target.style.setProperty('--reveal-delay', `${Math.min(order++, 8) * 70}ms`);
+      target.classList.replace('will-reveal', 'reveal-in');
+    }
+  }, { rootMargin: '0px 0px -24px 0px', threshold: 0.12 }) : null;
+  let introPending = false;
+
+  function reveal(nodes) {
+    if (!revealer || calmMotion.matches) return;
+    for (const node of nodes) {
+      node.classList.add('will-reveal');
+      revealer.observe(node);
+    }
+  }
+
+  function resetReveal() {
+    revealer?.disconnect();
+    for (const node of document.querySelectorAll('.will-reveal, .reveal-in')) node.classList.remove('will-reveal', 'reveal-in');
+  }
+
+  document.addEventListener('animationend', ({ target, animationName }) => {
+    if (!['shop-rise', 'shop-fade'].includes(animationName) || !target.classList.contains('reveal-in')) return;
+    target.classList.remove('reveal-in');
+    target.style.removeProperty('--reveal-delay');
+  });
+
   function showCustomerView(profile) {
     customer = profile;
+    resetReveal();
+    introPending = Boolean(profile);
+    if (profile) {
+      reveal(['shop-header', '.shop-heading-copy', '.shop-rewards-bar', 'view-stamps', 'open-wheel', 'active-pickup', '.shop-filters', 'shop-category', 'shop-footer']
+        .map(key => key.startsWith('.') ? document.querySelector(`#shop-content ${key}`) : byId(key)));
+    }
     byId('sign-in-content').hidden = Boolean(profile);
     for (const id of ['shop-header', 'shop-content', 'shop-account', 'shop-footer']) {
       byId(id).hidden = !profile;
@@ -445,7 +493,6 @@
     data.signOutCustomer();
     cart.clear();
     catalog.clear();
-    exchangeRate = null;
     visibleLimit = pageSize;
     activityLimit = activityPageSize;
     activitySnapshot = undefined;
@@ -486,7 +533,7 @@
     card.dataset.itemId = item.id;
     card.querySelector('.menu-card-category').textContent = item.categoryName;
     card.querySelector('.menu-card-name').textContent = item.name;
-    barrakCatalog.showPrice(card, item, exchangeRate);
+    barrakCatalog.showPrice(card, item);
     if (data.hasPhoto(item.imageUrl)) {
       const frame = card.querySelector('.product-media');
       frame.dataset.photoReference = item.imageUrl;
@@ -524,10 +571,21 @@
       (!term || [item.name, item.secondName].some(name => name.toLocaleLowerCase().includes(term)))
     );
     const grid = byId('shop-menu');
-    if (!append) photos.disconnect();
+    if (!append) {
+      photos.disconnect();
+      for (const card of grid.children) revealer?.unobserve(card);
+    }
     const cards = items.slice(append ? grid.childElementCount : 0, visibleLimit).map(makeMenuCard);
     if (append) grid.append(...cards);
     else grid.replaceChildren(...cards);
+    // The first menu after sign-in and "Show more" cards all reveal; a redraw from search or a filter
+    // reveals only the cards below the screen.
+    if (introPending || append) reveal(cards);
+    else {
+      const below = cards.filter(card => card.getBoundingClientRect().top >= window.innerHeight);
+      reveal(below);
+    }
+    if (!append) introPending = false;
     updateMenuButtons();
     byId('shop-menu-empty').hidden = items.length > 0;
     byId('shop-more').hidden = visibleLimit >= items.length;
@@ -666,12 +724,6 @@
     try {
       const snapshot = await data.loadActivity();
       if (customer === profile && !submittingOrder && request === activityRequest) {
-        if (snapshot.exchangeRate !== undefined && snapshot.exchangeRate !== exchangeRate) {
-          exchangeRate = snapshot.exchangeRate;
-          for (const card of byId('shop-menu').children) {
-            barrakCatalog.showPrice(card, catalog.get(card.dataset.itemId), exchangeRate);
-          }
-        }
         showActivity(snapshot);
         showStamps(snapshot.visits, stamps);
         showWheel(snapshot.wheel);
@@ -717,24 +769,16 @@
     }
   }
 
-  // Totals per currency in cents; a USD total also shows its LBP equivalent at the shop rate.
+  // Totals per currency in cents.
   function cartTotals() {
     const totals = new Map();
-    let lbpTotal = 0;
-    let lbpReady = true;
     for (const [id, quantity] of cart) {
-      const { price, currency, lbpPerUsd } = catalog.get(id);
+      const { price, currency } = catalog.get(id);
       if (!Number.isFinite(price) || price < 0 || !/^[A-Z]{3}$/.test(currency)) return null;
       totals.set(currency, (totals.get(currency) || 0) + Math.round(price * 100) * quantity);
-      const rate = exchangeRate ?? lbpPerUsd;
-      if (currency === 'USD' && rate > 0) lbpTotal += price * rate * quantity;
-      else lbpReady = false;
     }
     if (!totals.size) return null;
-    return {
-      text: Array.from(totals, ([currency, cents]) => money(currency).format(cents / 100)).join(' + '),
-      lbp: lbpReady && totals.size === 1 && totals.has('USD') ? lbp.format(lbpTotal) : ''
-    };
+    return { text: Array.from(totals, ([currency, cents]) => money(currency).format(cents / 100)).join(' + ') };
   }
 
   function linePrice(item, quantity) {
@@ -778,7 +822,6 @@
     const totals = cart.size ? cartTotals() : null;
     byId('cart-total-row').hidden = !totals;
     byId('cart-total').textContent = totals?.text || '';
-    byId('cart-total-lbp').textContent = totals?.lbp || '';
     byId('cart-count').textContent = number.format(quantityTotal);
     byId('cart-count').hidden = !quantityTotal;
     byId('cart-points').textContent = number.format(quantityTotal * pointsPerItem);
@@ -799,7 +842,6 @@
     try {
       const snapshot = await data.loadShop();
       if (customer !== profile) return;
-      if (request === activityRequest) exchangeRate = snapshot.exchangeRate ?? null;
       catalog = new Map(snapshot.items.map(item => [item.id, item]));
       category.fill(snapshot.categories);
       for (const id of cart.keys()) {
@@ -924,7 +966,8 @@
     Promise.all(['400 1em Montserrat', '700 1em Montserrat'].map(font => document.fonts?.load(font))),
     new Promise(resolve => window.setTimeout(resolve, 2000))
   ]).catch(() => {});
-  data.resumeCustomer().then(showCustomerView).catch(error => {
+  // A saved session opens the home page once the fonts are in too, so its reveal never jumps mid-way.
+  data.resumeCustomer().then(profile => fontsLoaded.then(() => showCustomerView(profile))).catch(error => {
     message('sign-in-error', error.message || 'Your account could not be opened. Sign in to continue.');
   }).finally(() => {
     signInButton.disabled = false;

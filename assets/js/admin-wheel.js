@@ -147,7 +147,8 @@ const barrakWheelAdmin = (() => {
   }
 
   function fillForm(wheel) {
-    const setup = wheel || { active: true, validDays: 7, slices: starterSlices() };
+    // Before the first save the wheel is off, so the switch shows what customers see.
+    const setup = wheel || { active: false, validDays: 7, slices: starterSlices() };
     activeSwitch.checked = setup.active;
     validDays.value = setup.validDays;
     showSlices(setup.slices);
@@ -197,7 +198,7 @@ const barrakWheelAdmin = (() => {
   function renderStatus() {
     const wheel = snapshot?.wheel;
     byId('wheel-status-note').textContent = !wheel
-      ? 'Not set up yet. Customers see the wheel after you save it.'
+      ? 'Off · switch it on to show the wheel to customers.'
       : wheel.active ? 'On · every signed-in customer can spin once per phone number.' : 'Off · customers don’t see the wheel.';
     const round = snapshot?.round || { spins: 0, won: 0, given: 0 };
     byId('wheel-round-spins').textContent = number.format(round.spins);
@@ -205,7 +206,7 @@ const barrakWheelAdmin = (() => {
     byId('wheel-round-given').textContent = number.format(round.given);
     byId('wheel-round-note').textContent = wheel
       ? `Counting spins since ${day.format(new Date(wheel.roundStartedAt))}. Each phone number can spin once until you reset spins.`
-      : 'Each phone number can spin once until you reset spins. Save the wheel to open it.';
+      : 'Each phone number can spin once until you reset spins. Switch the wheel on to open it.';
     roundButton.disabled = busy || !wheel;
     // Keep the "won" column of an unsaved edit current.
     for (const row of list.children) {
@@ -307,7 +308,12 @@ const barrakWheelAdmin = (() => {
     message('wheel-form-error');
     refreshEditor();
   });
-  form.addEventListener('change', () => {
+  form.addEventListener('change', event => {
+    // The switch takes effect at once: flipping it saves the wheel, so "on" always means customers see it.
+    if (event.target === activeSwitch) {
+      form.requestSubmit();
+      return;
+    }
     setDirty(true);
     refreshEditor();
   });
@@ -343,6 +349,8 @@ const barrakWheelAdmin = (() => {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (busy) return;
+    // The switch submits without a submitter; the Save button (or Enter in a field) has one.
+    const switched = !event.submitter;
     message('wheel-form-error');
     notify('');
     const request = readRequest();
@@ -350,6 +358,7 @@ const barrakWheelAdmin = (() => {
       BARRAK.wheelSetup(request);
     } catch (error) {
       message('wheel-form-error', error.message);
+      activeSwitch.checked = Boolean(snapshot?.wheel?.active);
       focusProblem(error.message);
       return;
     }
@@ -361,12 +370,14 @@ const barrakWheelAdmin = (() => {
       setDirty(false);
       busy = false;
       fillForm(wheel);
-      notify(wheel.active
+      if (switched) notify(wheel.active ? 'Wheel is on. Signed-in customers can spin it now.' : 'Wheel is off. Customers no longer see it.');
+      else notify(wheel.active
         ? 'Wheel saved. Signed-in customers can spin it now.'
         : 'Wheel saved. Customers won’t see it until you switch it on.');
       load();
     } catch (error) {
       message('wheel-form-error', error.message || 'The wheel could not be saved.');
+      activeSwitch.checked = Boolean(snapshot?.wheel?.active);
     } finally {
       save.textContent = 'Save wheel';
       setBusy(false);

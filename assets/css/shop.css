@@ -2,7 +2,7 @@
 .shop-shell { width: calc(100% - 48px); max-width: 1180px; margin-inline: auto; }
 .shop-skip { position: fixed; z-index: 1100; top: 12px; left: 12px; padding: 8px 12px; background: var(--surface); }
 
-/* Header: the brand green, like the sign-in page and footer. Brand on the left; My orders, the
+/* Header: the brand green, like the sign-in page. Brand on the left; My orders, the
    order and sign out as matching round cream buttons. */
 .shop-header { position: sticky; z-index: 1020; top: 0; background: var(--brand-sage-dark); color: #fffefa; }
 .shop-navbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 78px; padding-block: 14px; }
@@ -163,7 +163,8 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   text-align: start;
 }
 #sign-in-verification .field-error { justify-content: center; }
-.field-error .bi { flex: none; margin-top: 1px; }
+/* Icons beside text that may wrap: one line tall, so the icon centres on the first line. */
+.field-error .bi { flex: none; height: 1.4em; }
 .sign-in-help { margin: 6px 0 0; color: var(--on-green-muted); font-size: 13px; line-height: 1.45; text-align: start; }
 .sign-in-alert {
   margin: calc(var(--space) * .8) 0 0;
@@ -230,7 +231,8 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   font-size: var(--size-small);
   white-space: nowrap;
 }
-.rewards-trigger .bi-star-fill { color: var(--brand-red); }
+/* The star's weight sits low in its box; 1px up lines it up with the text. */
+.rewards-trigger .bi-star-fill { color: var(--brand-red); translate: 0 -1px; }
 .rewards-trigger strong { font-size: var(--size-copy); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* Stamp card on the menu page: stamps so far and visits recorded from QR scans. */
 .stamp-strip {
@@ -293,20 +295,25 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 .wheel-strip-title { font-size: var(--size-subtitle); font-weight: 700; }
 .wheel-strip-text { font-size: var(--size-small); opacity: .9; }
 .wheel-strip-action { flex: none; padding: 7px 16px; border-radius: var(--radius-control); background: #fffefa; color: var(--brand-red-dark); font-size: var(--size-small); font-weight: 700; }
-.wheel-strip.has-prize { border-color: #cfdcd3; background: var(--sage-tint); color: var(--brand-sage-dark); }
-.wheel-strip.has-prize:hover { background: #dde7e0; }
-.wheel-strip.has-prize .wheel-strip-icon { background: var(--surface); }
-.wheel-strip.has-prize .wheel-strip-action { background: var(--brand-sage-dark); color: #fffefa; }
+.wheel-strip:is(.has-prize, .spun) { border-color: #cfdcd3; background: var(--sage-tint); color: var(--brand-sage-dark); }
+.wheel-strip:is(.has-prize, .spun):hover { background: #dde7e0; }
+.wheel-strip:is(.has-prize, .spun) .wheel-strip-icon { background: var(--surface); }
+.wheel-strip:is(.has-prize, .spun) .wheel-strip-action { background: var(--brand-sage-dark); color: #fffefa; }
 
-.wheel-dialog .modal-content { border: 0; border-radius: 14px; background: var(--surface); }
-.wheel-dialog .modal-header { border-bottom: 0; padding: 18px 20px 0; }
-.wheel-dialog .modal-body { display: flex; flex-direction: column; align-items: center; padding: 8px 20px 22px; text-align: center; }
-.wheel-intro { max-width: 340px; margin: 0 0 14px; color: var(--muted); font-size: var(--size-small); }
-.wheel-stage { position: relative; width: min(100%, 340px); margin: 0 auto 8px; }
+/* The wheel opens as a full page with the site's own header, on the page background.
+   Its content sits in the middle of the page and scrolls when the screen is short. */
+.wheel-dialog .modal-content { border: 0; background: var(--canvas); }
+.wheel-title { min-width: 0; margin: 0; }
+.wheel-dialog .modal-body { display: flex; padding: 20px 14px max(24px, env(safe-area-inset-bottom)); }
+.wheel-page { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 460px; margin: auto; text-align: center; }
+.wheel-intro { max-width: 320px; margin: 0 0 16px; color: var(--muted); font-size: var(--size-copy); }
+.wheel-stage { position: relative; width: min(100%, 440px, 60dvh); margin: 0 auto 6px; }
 .wheel-dialog:not(.has-wheel) .wheel-stage { display: none; }
 .wheel-canvas svg { display: block; width: 100%; height: auto; }
-.prize-wheel-slice { transition: opacity .3s ease; }
-.prize-wheel-rotor:has(.is-winner) .prize-wheel-slice:not(.is-winner) { opacity: .4; }
+/* After a spin the other slices turn to pale tints and their names to a dark brand ink, so every name stays readable. */
+.prize-wheel-slice :is(path, text) { transition: opacity .3s ease, fill .3s ease; }
+.prize-wheel-rotor:has(.is-winner) .prize-wheel-slice:not(.is-winner) path { opacity: .3; }
+.prize-wheel-rotor:has(.is-winner) .prize-wheel-slice:not(.is-winner) text { fill: var(--faded-ink); }
 .wheel-spin-button {
   position: absolute;
   top: 50.9%;
@@ -329,7 +336,7 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 .wheel-spin-button:focus-visible { outline: 3px solid var(--brand-sage-dark); outline-offset: 3px; }
 .wheel-spin-button:disabled { opacity: 1; cursor: progress; }
 .wheel-error { margin: 8px 0 0; color: var(--brand-red-dark); font-size: var(--size-small); font-weight: 700; }
-.wheel-result { width: 100%; max-width: 360px; margin-top: 8px; }
+.wheel-result { width: 100%; max-width: 400px; margin-top: 12px; }
 .wheel-result-title { margin: 0 0 4px; font-family: var(--font-display); font-size: 28px; font-weight: 700; color: var(--brand-red-dark); outline: none; }
 .wheel-result-text { margin: 0 0 14px; color: var(--muted); font-size: var(--size-small); }
 .wheel-ticket {
@@ -397,18 +404,29 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 .shop-empty > .bi { display: inline-block; margin-bottom: 8px; color: var(--brand-sage-dark); font-size: 28px; }
 
 /* Footer: brand-green band. The shop on the left, location and Instagram on the right, on every screen. */
-.shop-footer { color: #fffefa; background: var(--brand-sage-dark); }
+/* Footer: the deep brand red closes the page (the header opens it in green). The address on the
+   left, location and Instagram on the right. */
+.shop-footer { color: #fffefa; background: var(--brand-red-dark); }
 .shop-footer p { margin-block: 0; }
-.footer-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 24px; }
-.footer-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.footer-logo { flex-basis: 44px; width: 44px; height: 44px; }
-.footer-name { font: 700 22px/1 var(--font-display); }
-.footer-caption { margin-top: 3px !important; color: rgb(255 254 250 / .75); }
-.footer-contact { display: flex; align-items: center; flex-shrink: 0; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.footer-link { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fffefa; background: rgb(255 254 250 / .12); font-size: 18px; text-decoration: none; transition: background-color .15s ease, color .15s ease; }
-.footer-link:hover { color: var(--brand-sage-dark); background: #fffefa; }
+.footer-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; }
+.footer-line { min-width: 0; overflow: hidden; color: #fffefa; font-size: 13px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.footer-contact { display: flex; align-items: center; flex-shrink: 0; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.footer-link { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: #fffefa; background: rgb(255 254 250 / .12); font-size: 16px; text-decoration: none; transition: background-color .15s ease, color .15s ease; }
+.footer-link:hover { color: var(--brand-red-dark); background: #fffefa; }
 /* Bootstrap Icons sit a little low for text; centre them exactly in the circle. */
 .footer-link > .bi { display: block; vertical-align: 0; }
+
+/* Reveal on scroll (see shop.js): each part of the home page waits out of sight, then rises into place
+   the first time it scrolls into view. The header and footer only fade. */
+@keyframes shop-rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes shop-fade { from { opacity: 0; } }
+.will-reveal { opacity: 0; }
+.reveal-in { animation: shop-rise .7s cubic-bezier(.2, .7, .2, 1) var(--reveal-delay, 0s) backwards; }
+:is(#shop-header, #shop-footer).reveal-in { animation-name: shop-fade; animation-duration: .5s; }
+@media (prefers-reduced-motion: reduce) {
+  .will-reveal { opacity: 1; }
+  .reveal-in { animation: none; }
+}
 .shop-footer :focus-visible { outline: 2px solid #fffefa; outline-offset: 3px; }
 
 /* Side panels: rewards, my orders and the order */
@@ -430,8 +448,9 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 #shop-stamp-slots { margin-bottom: 12px; }
 .stamp-progress { margin: 0 0 4px; font-size: var(--size-small); font-weight: 700; }
 .rewards-rules { display: grid; gap: 10px; margin: 0 0 10px; padding: 0; list-style: none; }
-.rewards-rules li { display: flex; gap: 10px; font-size: var(--size-small); line-height: 1.45; }
-.rewards-rules .bi { flex: none; margin-top: 1px; color: var(--brand-sage-dark); }
+/* Each icon centres on its whole rule, however many lines it takes. */
+.rewards-rules li { display: flex; align-items: center; gap: 10px; font-size: var(--size-small); line-height: 1.45; }
+.rewards-rules .bi { flex: none; color: var(--brand-sage-dark); }
 
 .orders-group + .orders-group { margin-top: 26px; }
 .orders-list { margin: 0; padding: 0; list-style: none; }
@@ -532,9 +551,6 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   .wheel-strip { gap: 12px; padding: 12px 14px; }
   .wheel-strip-icon { width: 36px; height: 36px; font-size: 17px; }
   .wheel-strip-action { padding: 6px 12px; }
-  .wheel-dialog .modal-body { justify-content: center; padding-bottom: max(22px, env(safe-area-inset-bottom)); }
-  .wheel-stage { width: min(100%, 330px, 52dvh); }
-  .menu-card-body { gap: 10px; padding: 10px; }
   .shop-order-bar:not([hidden]) {
     display: block;
     position: fixed;
@@ -556,16 +572,17 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 }
 
 @media (max-width: 389px) {
-  .footer-caption { display: none; }
   .shop-header .shop-logo { flex-basis: 46px; width: 46px; height: 46px; }
   .shop-account { gap: 6px; }
   .shop-header-button { width: 44px; min-height: 44px; }
 }
 
-@media (max-width: 359px) {
-  .sign-in-names { grid-template-columns: minmax(0, 1fr); }
+/* One item per row on phones. The photo frame stays square everywhere, so square photos
+   (1200 x 1200 px, see README) fill it edge to edge. */
+@media (max-width: 575.98px) {
+  .shop-menu-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
 
-@media (max-width: 575.98px) {
-  .wheel-dialog .modal-content { border-radius: 0; }
+@media (max-width: 359px) {
+  .sign-in-names { grid-template-columns: minmax(0, 1fr); }
 }

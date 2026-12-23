@@ -193,7 +193,7 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 
 .slice-head, .slice-row {
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 124px 92px 92px 48px 38px;
+  grid-template-columns: 26px minmax(0, 1fr) 124px 92px 108px 48px 38px;
   gap: 8px;
   align-items: center;
 }
@@ -205,6 +205,13 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .slice-field { display: block; min-width: 0; margin: 0; }
 .slice-field-label { display: none; }
 .slice-type { padding-inline: 10px 28px; background-position: right 8px center; }
+/* Room for the "No limit" placeholder. */
+.slice-stock { padding-inline: 10px; }
+#refresh.is-refreshing .bi { animation: refresh-turn .8s linear infinite; }
+@keyframes refresh-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #refresh.is-refreshing .bi { animation: none; }
+}
 .slice-field .input-group-text { padding-inline: 8px; background: var(--cream-tint); border-color: var(--line); font-size: var(--size-small); }
 .slice-won { font-variant-numeric: tabular-nums; font-weight: 700; text-align: center; }
 .slice-remove { width: 38px; height: 38px; }

@@ -63,7 +63,7 @@
 .text-small, .form-label { font-size: var(--size-small); line-height: 1.4; }
 .text-muted-brand { color: var(--muted); }
 .item-prices { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; font-variant-numeric: tabular-nums; }
-.item-prices > :last-child { margin-inline-start: auto; }
+.item-prices > .item-price-lbp { margin-inline-start: auto; }
 .item-price { color: var(--brand-red-dark); }
 .tone-red { color: var(--brand-red); background: var(--red-tint); }
 .tone-sage { color: var(--brand-sage-dark); background: var(--sage-tint); }
@@ -296,6 +296,19 @@
 }
 
 .form-control::placeholder { color: var(--muted); }
+/* File fields: the browser's grey "Choose File" block becomes a soft button centred inside the field. */
+.form-control[type="file"] { padding: 4px 12px 4px 4px; line-height: 1.5; cursor: pointer; }
+.form-control[type="file"]::file-selector-button {
+  margin: 0;
+  margin-inline-end: 12px;
+  padding: 5px 14px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 3px);
+  background: var(--cream-tint);
+  color: var(--brand-red-dark);
+  font-weight: 700;
+}
+.form-control[type="file"]:hover:not(:disabled)::file-selector-button { background: var(--brand-cream); }
 .phone-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
