@@ -468,14 +468,38 @@
           <div class="item-info">
             <h3 class="subtitle item-name mb-0"></h3>
             <p class="text-small item-meta"><span class="item-category"></span><span class="item-code"></span></p>
-            <p class="item-prices text-small mb-0" hidden>
-              <strong class="item-price"></strong>
-              <span class="item-price-lbp text-muted-brand" hidden></span>
-            </p>
+            <div class="item-price-row">
+              <p class="item-prices text-small mb-0" hidden>
+                <strong class="item-price"></strong>
+                <span class="item-price-lbp text-muted-brand" hidden></span>
+              </p>
+              <button class="btn btn-icon item-price-edit" type="button" title="Edit price"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            </div>
             <button class="btn btn-brand item-add" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> <span>Add</span></button>
           </div>
     </article>
   </template>
+
+  <div class="modal fade" id="item-price-modal" tabindex="-1" aria-labelledby="item-price-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="item-price-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="item-price-title">Edit selling price</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="subtitle" id="priced-item-name"></p>
+          <label class="form-label" for="edit-item-price">Selling price (USD)</label>
+          <input class="form-control" id="edit-item-price" type="number" inputmode="decimal" min="0" step="0.01" required>
+          <p class="text-small order-message mt-2" id="item-price-error" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
+          <button class="btn btn-brand" id="save-item-price" type="submit">Save price</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <div class="modal fade" id="add-item-modal" tabindex="-1" aria-labelledby="add-item-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -492,6 +516,10 @@
           <div class="mb-3">
             <label class="form-label" for="new-item-category">Category</label>
             <select class="form-select" id="new-item-category" required></select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="new-item-price">Selling price (USD)</label>
+            <input class="form-control" id="new-item-price" type="number" inputmode="decimal" min="0" step="0.01" required>
           </div>
           <label class="form-label" for="new-item-photo">Item photo <span class="text-muted-brand fw-normal">(optional)</span></label>
           <input class="form-control" id="new-item-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="new-item-photo-help">
@@ -658,7 +686,10 @@
         <div class="modal-body">
           <p class="text-small text-muted-brand mb-2" id="order-meta"></p>
           <p class="copy" id="order-customer" hidden></p>
-          <ul class="list-group list-group-flush" id="order-detail-lines"></ul>
+          <div id="order-details-pricing">
+            <ul class="list-group list-group-flush" id="order-detail-lines"></ul>
+            <p class="text-small fw-bold mt-3 mb-0" id="order-detail-total" hidden></p>
+          </div>
           <form id="edit-order-form" aria-labelledby="edit-order-heading" hidden>
             <h3 class="subtitle" id="edit-order-heading">Edit items</h3>
             <ul class="list-group list-group-flush" id="edit-order-lines" aria-label="Order items"></ul>

@@ -127,7 +127,19 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .item-info { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; padding: 10px; }
 .item-meta { display: flex; flex-wrap: wrap; gap: 4px 7px; margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }
 .item-name { overflow-wrap: anywhere; }
+.item-price-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.item-price-edit { flex-shrink: 0; }
 .item-add { min-height: 40px; margin-top: auto; }
+
+@supports (grid-template-rows: subgrid) {
+  .item-card, .item-info {
+    display: grid;
+    grid-template-rows: subgrid;
+  }
+  .item-card { grid-row: span 5; row-gap: 0; }
+  .item-info { grid-row: span 4; }
+  .item-meta { align-content: flex-start; }
+}
 .catalog-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; }
 
 .order-panel { scroll-margin-top: calc(var(--header-height) + 12px); background-color: var(--surface) !important; }

@@ -35,6 +35,7 @@
   function previewState() {
     return {
       images: {}, orders: [], redemptions: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
+      prices: {},
       exchangeRate: null,
       visitProgram: null, visitEvents: [], wheel: null, wheelSpins: [],
       ...JSON.parse(localStorage.getItem(previewKey))
@@ -56,7 +57,7 @@
     const categoryOrder = new Map(categories.map(({ id }, index) => [id, index]));
     const items = [...workbook.items, ...state.createdItems.map(entry => entry.item)]
       .sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId))
-      .map(item => ({ ...item, imageUrl: state.images[item.id] ?? item.imageUrl }));
+      .map(item => ({ ...item, ...state.prices[item.id], imageUrl: state.images[item.id] ?? item.imageUrl }));
     return { categories, items, exchangeRate: state.exchangeRate };
   }
 
@@ -334,6 +335,7 @@
     const photo = file ? await preparePhoto(file) : null;
     if (bridge) return callGoogle('createItem', { ...request, photo: photo ? await encodePhoto(photo) : null });
 
+    const price = BARRAK.catalogPrice(request.price);
     const imageUrl = photo ? await savePreviewPhoto(request.requestId, photo) : '';
 
     return updatePreview(state => {
@@ -342,13 +344,17 @@
 
       const category = workbook.categories.find(entry => entry.id === request.categoryId);
       if (!category) throw new Error('Choose a category from the catalog.');
-      const highestId = previewCatalog(state).items.reduce((highest, item) => Math.max(highest, Number(item.id)), 0);
+      const { items } = previewCatalog(state);
+      const highestId = items.reduce((highest, item) => Math.max(highest, Number(item.id)), 0);
       const item = {
         id: String(highestId + 1),
         name: request.name,
         secondName: request.name,
         categoryId: category.id,
         categoryName: category.name,
+        currency: 'USD',
+        price,
+        lbpPerUsd: BARRAK.catalogRate(items),
         imageUrl
       };
       state.createdItems.push({ requestId: request.requestId, item });
@@ -365,6 +371,20 @@
       if (!previewCatalog(state).items.some(item => item.id === itemId)) throw new Error('This item could not be found.');
       state.images[itemId] = imageUrl;
       return imageUrl;
+    });
+  }
+
+  async function saveItemPrice(itemId, value, expected) {
+    if (bridge) return callGoogle('saveItemPrice', itemId, value, expected);
+    await loadWorkbook();
+    return updatePreview(state => {
+      const item = previewCatalog(state).items.find(entry => entry.id === itemId);
+      if (!item) throw new Error('This item could not be found.');
+      const current = BARRAK.hasPrice(item) ? item.price : null;
+      const price = BARRAK.editCatalogPrice(value, current, expected);
+      const update = { price, currency: 'USD' };
+      state.prices = { ...state.prices, [itemId]: update };
+      return update;
     });
   }
 
@@ -526,7 +546,7 @@
         return existing;
       }
 
-      const lines = BARRAK.orderLines(previewCatalog(state).items, request.lines, { custom: kind === 'counter' });
+      const lines = BARRAK.orderLines(previewCatalog(state).items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate });
       const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (phone) {
         order.pointsEarned = BARRAK.earnedPoints(lines);
@@ -543,7 +563,7 @@
     await loadWorkbook();
     return updatePreview(state => {
       const index = state.orders.findIndex(entry => entry.id === orderId);
-      const edited = BARRAK.revisePickupOrder(state.orders[index], previewCatalog(state).items, request);
+      const edited = BARRAK.revisePickupOrder(state.orders[index], previewCatalog(state).items, request, state.exchangeRate);
       state.orders[index] = edited;
       return edited;
     });
@@ -638,6 +658,7 @@
     startWheelRound,
     redeemWheelPrize,
     createItem,
+    saveItemPrice,
     savePhoto,
     lookupCustomer,
     completeCounterSale,

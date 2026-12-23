@@ -59,11 +59,13 @@ function createItem(request) {
     const { rows, columns } = catalog;
     const previous = rows.find(row => row[columns[ITEM_REQUEST_HEADER]] === requestId);
     if (previous) return { ...readCatalog_(book, catalog), itemId: text_(previous[columns.ID]) };
+    const price = BARRAK.catalogPrice(request.price);
 
     const groups = readSheet_(namedSheet_(book, 'Categories'), ['ID', 'CategoryName']);
     const group = groups.rows.find(row => text_(row[groups.columns.ID]) === categoryId && text_(row[groups.columns.CategoryName]));
     const existingCategory = rows.find(row => (text_(row[columns.CategoryID]) || 'uncategorized') === categoryId && text_(row[columns.ID]));
     if (!group && !existingCategory) throw new Error('Choose an existing category from the catalog.');
+    const defaultRate = BARRAK.catalogRate(readCatalog_(book, catalog, groups).items);
 
     let highestId = 0;
     let highestSort = 0;
@@ -78,12 +80,7 @@ function createItem(request) {
     const id = highestId + 1;
     if (!Number.isSafeInteger(id)) throw new Error('The next item ID is outside the supported range.');
 
-    if (columns[ITEM_REQUEST_HEADER] === undefined) {
-      const lastColumn = sheet.getLastColumn();
-      if (lastColumn === sheet.getMaxColumns()) sheet.insertColumnAfter(lastColumn);
-      sheet.getRange(1, lastColumn + 1).setValue(ITEM_REQUEST_HEADER);
-      columns[ITEM_REQUEST_HEADER] = lastColumn;
-    }
+    ensureItemColumns_(sheet, columns, ['Buy', 'BuyCurrencyID', 'BlackRate', ITEM_REQUEST_HEADER]);
 
     const values = {
       ID: id,
@@ -93,6 +90,9 @@ function createItem(request) {
       CategoryName: group ? text_(group[groups.columns.CategoryName]) : text_(existingCategory[columns.CategoryName]) || 'Uncategorized',
       CategorySortNo: group?.[groups.columns.CategorySortNo] ?? '',
       ItemSortNo: highestSort + 1,
+      Buy: price,
+      BuyCurrencyID: 1,
+      BlackRate: defaultRate ?? '',
       ItemOnlinePicture: photo ? storePhoto_(photo) : validateImageUrl_(request.imageUrl),
       [ITEM_REQUEST_HEADER]: requestId
     };
@@ -102,6 +102,38 @@ function createItem(request) {
     }
     sheet.appendRow(row.map(sheetText_));
     return { ...readCatalog_(book, { columns, rows: [...rows, row] }, groups), itemId: String(id) };
+  });
+}
+
+function ensureItemColumns_(sheet, columns, headers) {
+  for (const header of headers) {
+    if (columns[header] !== undefined) continue;
+    const lastColumn = sheet.getLastColumn();
+    if (lastColumn === sheet.getMaxColumns()) sheet.insertColumnAfter(lastColumn);
+    sheet.getRange(1, lastColumn + 1).setValue(header);
+    columns[header] = lastColumn;
+  }
+}
+
+function saveItemPrice(itemId, value, expected) {
+  requireStaff_();
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const sheet = namedSheet_(book, 'Merged Items');
+    const { rows, columns } = readSheet_(sheet, ITEM_HEADERS);
+    const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId) && text_(row[columns.ItemName]));
+    if (index < 0) throw new Error('This item could not be found.');
+    const row = rows[index];
+    const previous = row[columns.Buy];
+    const current = text_(row[columns.BuyCurrencyID]) === '1' && Number.isFinite(previous) && previous >= 0 ? previous : null;
+    const price = BARRAK.editCatalogPrice(value, current, expected);
+    if (price !== current) {
+      ensureItemColumns_(sheet, columns, ['Buy', 'BuyCurrencyID']);
+      applyCommerceWrites_(book, [setCells_(sheet, index + 2, columns.Buy, [price]),
+        setCells_(sheet, index + 2, columns.BuyCurrencyID, [1])]);
+    }
+    const rate = row[columns.BlackRate];
+    return { price, currency: 'USD', lbpPerUsd: Number.isFinite(rate) && rate > 0 ? rate : null };
   });
 }
 

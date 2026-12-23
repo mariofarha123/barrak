@@ -389,6 +389,19 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 .menu-card-category { margin-bottom: 2px; color: var(--muted); font-size: 13px; }
 .menu-card-name { margin-bottom: 0; }
 .menu-card-controls { margin-top: auto; }
+
+@supports (grid-template-rows: subgrid) {
+  .menu-card, .menu-card-body, .menu-card-details {
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .menu-card { grid-row: span 5; }
+  .menu-card-body { grid-row: span 4; }
+  .menu-card-details { grid-row: span 3; }
+  .menu-card-controls { margin-top: 12px; }
+}
+
 .menu-add { --bs-btn-color: var(--brand-red-dark); width: 100%; min-height: 44px; padding: 6px; font-weight: 700; }
 .menu-quantity {
   display: grid;

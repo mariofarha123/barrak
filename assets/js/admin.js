@@ -42,7 +42,13 @@
   const saveItemButton = byId('save-item');
   const newItemName = byId('new-item-name');
   const newItemCategory = byId('new-item-category');
+  const newItemPrice = byId('new-item-price');
   const newItemPhoto = byId('new-item-photo');
+  const priceDialog = byId('item-price-modal');
+  const priceModal = bootstrap.Modal.getOrCreateInstance(priceDialog);
+  const itemPriceInput = byId('edit-item-price');
+  const savePriceButton = byId('save-item-price');
+  let priceEdit;
   let itemRequestId;
   const photoForm = byId('photo-form');
   const photoUpload = byId('photo-upload');
@@ -211,13 +217,25 @@
     card.querySelector('.item-name').textContent = item.name;
     card.querySelector('.item-code').textContent = `#${item.id}`;
     barrakCatalog.showPrice(card, item, state.exchangeRate);
+    const editPrice = card.querySelector('.item-price-edit');
+    editPrice.dataset.itemId = item.id;
+    editPrice.setAttribute('aria-label', `Edit price for ${item.name}`);
+    editPrice.addEventListener('click', () => {
+      if (state.loading || state.saving) return;
+      const expected = BARRAK.hasPrice(item) ? item.price : null;
+      priceEdit = { id: item.id, name: item.name, expected };
+      byId('priced-item-name').textContent = item.name;
+      itemPriceInput.value = expected === null ? '' : expected.toFixed(2);
+      message('item-price-error');
+      priceModal.show(editPrice);
+    });
     const add = card.querySelector('.item-add');
     add.dataset.itemId = item.id;
     const quantity = state.draft.get(item.id)?.quantity;
     add.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
     add.setAttribute('aria-label', `Add ${item.name} to order`);
     add.addEventListener('click', () => changeQuantity(item, 1));
-    add.disabled = state.saving || state.loading || quantity >= quantityLimit;
+    add.disabled = state.saving || state.loading || quantity >= quantityLimit || !BARRAK.hasPrice(item);
     const photoAdd = card.querySelector('.item-photo-add');
     photoAdd.setAttribute('aria-label', `Add ${item.name} from photo`);
     photoAdd.disabled = add.disabled;
@@ -314,7 +332,7 @@
       entry.append(lineLabel(line, 'text-small order-line-name'), controls);
       return entry;
     }));
-    renderSaleTotal(lines);
+    const total = renderSaleTotal(lines);
     list.hidden = !quantity;
     byId('order-empty').hidden = Boolean(quantity);
     byId('order-quantity').textContent = number.format(quantity);
@@ -322,11 +340,12 @@
       ? `${itemCount(quantity)} · ${byId('order-total').textContent}` : '';
     byId('view-order').hidden = !quantity;
     const canAdd = !state.saving && !state.loading;
-    byId('save-order').disabled = !quantity || !canAdd;
+    byId('save-order').disabled = !quantity || !canAdd || total.unpriced > 0;
+    const pricedIds = new Set(state.catalog.filter(BARRAK.hasPrice).map(item => item.id));
     grid.querySelectorAll('.item-add').forEach(button => {
       const quantity = state.draft.get(button.dataset.itemId)?.quantity;
       button.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
-      button.disabled = !canAdd || quantity >= quantityLimit;
+      button.disabled = !canAdd || quantity >= quantityLimit || !pricedIds.has(button.dataset.itemId);
       button.closest('.item-card').querySelector('.item-photo-add').disabled = button.disabled;
     });
     byId('new-order').disabled = !state.loaded || state.saving;
@@ -339,31 +358,31 @@
     if (line.custom) {
       const note = [`Custom · ${usdMoney.format(line.price)} each`, line.details].filter(Boolean).join(' · ');
       label.append(make('span', 'd-block text-small text-muted-brand fw-normal', note));
+    } else if (BARRAK.hasPrice(line)) {
+      label.append(make('span', 'd-block text-small text-muted-brand fw-normal', `${usdMoney.format(line.price)} each`));
     }
     return label;
   }
 
   // One LBP rate for custom prices: the saved shop rate, or the catalog's rate when every item shares one.
   function shopRate() {
-    if (state.exchangeRate) return state.exchangeRate;
-    const rates = new Set(state.catalog.filter(item => item.currency === 'USD').map(item => item.lbpPerUsd));
-    return rates.size === 1 ? rates.values().next().value : null;
+    return state.exchangeRate ?? BARRAK.catalogRate(state.catalog);
   }
 
-  function saleTotal(lines) {
-    const catalog = new Map(state.catalog.map(item => [item.id, item]));
+  function saleTotal(lines, saved = false) {
+    const catalog = saved ? null : new Map(state.catalog.map(item => [item.id, item]));
     let cents = 0;
     let lbp = 0;
     let lbpKnown = true;
     let unpriced = 0;
     for (const line of lines) {
-      const item = line.custom ? line : catalog.get(line.itemId);
-      if (!Number.isFinite(item?.price) || item.currency !== 'USD') {
+      const item = saved || line.custom ? line : catalog.get(line.itemId);
+      if (!BARRAK.hasPrice(item)) {
         unpriced += line.quantity;
         continue;
       }
       cents += Math.round(item.price * 100) * line.quantity;
-      const rate = state.exchangeRate ?? (line.custom ? shopRate() : item.lbpPerUsd);
+      const rate = saved ? item.lbpPerUsd : state.exchangeRate ?? (line.custom ? shopRate() : item.lbpPerUsd);
       if (rate > 0) lbp += item.price * line.quantity * rate;
       else lbpKnown = false;
     }
@@ -376,8 +395,9 @@
     byId('order-total').textContent = usdMoney.format(total.usd);
     byId('order-total-lbp').textContent = [
       total.lbp !== null && total.usd ? lbpMoney.format(total.lbp) : '',
-      total.unpriced ? `${itemCount(total.unpriced)} without a price not included` : ''
+      total.unpriced ? `Remove ${itemCount(total.unpriced)} without a price before completing the sale.` : ''
     ].filter(Boolean).join(' · ');
+    return total;
   }
 
   function openCustomItem() {
@@ -488,6 +508,9 @@
       row.append(lineLabel(line), make('strong', '', `×${line.quantity}`));
       return row;
     }));
+    const total = saleTotal(order.lines, true);
+    message('order-detail-total', order.lines.length && !total.unpriced ?
+      ['Order total', usdMoney.format(total.usd), total.lbp === null ? '' : lbpMoney.format(total.lbp)].filter(Boolean).join(' · ') : '');
     const next = nextStatus(order);
     completeOrderButton.hidden = !next;
     cancelOrderButton.hidden = !orderActive(order);
@@ -508,7 +531,7 @@
     orderEdit = undefined;
     editOrderForm.hidden = true;
     byId('edit-order-actions').hidden = true;
-    byId('order-detail-lines').hidden = false;
+    byId('order-details-pricing').hidden = false;
     showOrderConfirmation();
   }
 
@@ -517,7 +540,7 @@
     if (orderChangePending || !pickupEditable(order)) return;
     orderEdit = new Map(order.lines.map(line => [line.itemId, { ...line }]));
     byId('order-actions').hidden = true;
-    byId('order-detail-lines').hidden = true;
+    byId('order-details-pricing').hidden = true;
     editOrderForm.hidden = false;
     byId('edit-order-actions').hidden = false;
     byId('edit-ready-note').hidden = order.status !== 'Ready';
@@ -531,7 +554,7 @@
   function fillEditItemChoice() {
     const selected = editItemChoice.value;
     const query = editItemSearch.value.trim().toLocaleLowerCase().replace(/^#/, '');
-    const choices = state.catalog.filter(item => !orderEdit.has(item.id) &&
+    const choices = state.catalog.filter(item => BARRAK.hasPrice(item) && !orderEdit.has(item.id) &&
       [item.name, item.secondName, item.categoryName, item.id].some(value => value?.toLocaleLowerCase().includes(query)));
     editItemChoice.replaceChildren(new Option(choices.length ? 'Choose an item' : 'No matching items', ''),
       ...choices.map(item => new Option(`${item.name} · ${item.categoryName} (#${item.id})`, item.id)));
@@ -726,6 +749,8 @@
     if (rate === undefined || rate === state.exchangeRate) return false;
     state.exchangeRate = rate;
     exchangeRateVersion += 1;
+    renderSaleTotal(Array.from(state.draft.values()));
+    showCustomItemRate();
     return true;
   }
 
@@ -791,8 +816,8 @@
       return;
     }
     itemRequestId ??= crypto.randomUUID();
-    const controls = [newItemName, newItemCategory, newItemPhoto, saveItemButton];
-    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value };
+    const controls = [newItemName, newItemCategory, newItemPrice, newItemPhoto, saveItemButton];
+    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value, price: newItemPrice.valueAsNumber };
     const file = newItemPhoto.files[0];
     controls.forEach(control => { control.disabled = true; });
     saveItemButton.textContent = 'Saving…';
@@ -817,6 +842,29 @@
     renderCatalog(item.id);
     message('item-added', `${item.name} was added to ${item.categoryName}.`);
     addItemModal.hide();
+  }
+
+  async function saveItemPrice(event) {
+    event.preventDefault();
+    if (!priceEdit || savePriceButton.disabled) return;
+    const { id, name, expected } = priceEdit;
+    const value = itemPriceInput.valueAsNumber;
+    savePriceButton.disabled = itemPriceInput.disabled = true;
+    message('item-price-error');
+    let saved;
+    try {
+      saved = await data.saveItemPrice(id, value, expected);
+    } catch (error) {
+      message('item-price-error', errorText(error));
+    } finally {
+      savePriceButton.disabled = itemPriceInput.disabled = false;
+    }
+    if (!saved) return;
+    Object.assign(state.catalog.find(item => item.id === id), saved);
+    renderCatalog(id);
+    renderDraft();
+    message('item-added', `${name} price saved.`);
+    priceModal.hide();
   }
 
   async function saveDraft() {
@@ -1315,6 +1363,18 @@
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
   addItemButton.addEventListener('click', openAddItem);
   addItemForm.addEventListener('submit', addItem);
+  byId('item-price-form').addEventListener('submit', saveItemPrice);
+  priceDialog.addEventListener('shown.bs.modal', () => {
+    itemPriceInput.focus();
+    itemPriceInput.select();
+  });
+  priceDialog.addEventListener('hide.bs.modal', event => {
+    if (savePriceButton.disabled) event.preventDefault();
+  });
+  priceDialog.addEventListener('hidden.bs.modal', () => {
+    grid.querySelector(`.item-price-edit[data-item-id="${CSS.escape(priceEdit.id)}"]`)?.focus();
+    priceEdit = undefined;
+  });
   addItemForm.addEventListener('input', () => { itemRequestId = undefined; });
   addItemDialog.addEventListener('shown.bs.modal', () => newItemName.focus());
   addItemDialog.addEventListener('hide.bs.modal', event => {

@@ -4,11 +4,15 @@ const barrakCatalog = (() => {
   });
 
   function showPrice(card, { price, currency, lbpPerUsd }, exchangeRate) {
-    if (!Number.isFinite(price) || price < 0 || !/^[A-Z]{3}$/.test(currency)) return;
-    card.querySelector('.item-price').textContent = new Intl.NumberFormat('en', {
+    const labelUsd = card.querySelector('.item-price');
+    card.querySelector('.item-prices').hidden = false;
+    if (!BARRAK.hasPrice({ price, currency })) {
+      labelUsd.textContent = 'Price unavailable';
+      return;
+    }
+    labelUsd.textContent = new Intl.NumberFormat('en', {
       style: 'currency', currency, currencyDisplay: 'code'
     }).format(price);
-    card.querySelector('.item-prices').hidden = false;
     // Only the staff catalog has an LBP label; the customer menu shows USD alone.
     const label = card.querySelector('.item-price-lbp');
     if (!label) return;

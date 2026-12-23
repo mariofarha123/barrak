@@ -16,7 +16,7 @@ function doPost(event) {
       getCustomerWheel, spinWheel
     };
     const staffActions = {
-      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPhoto, getItemPhoto, lookupCustomer,
+      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, getItemPhoto, lookupCustomer,
       completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
       getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift,
       getWheelDashboard, saveWheel, startWheelRound, redeemWheelPrize

@@ -739,13 +739,14 @@
   function updateMenuButtons() {
     for (const card of byId('shop-menu').children) {
       const quantity = cart.get(card.dataset.itemId) || 0;
+      const priced = BARRAK.hasPrice(catalog.get(card.dataset.itemId));
       const add = card.querySelector('.menu-add');
-      add.disabled = submittingOrder;
+      add.disabled = submittingOrder || !priced;
       add.hidden = quantity > 0;
       card.querySelector('.menu-quantity').hidden = quantity === 0;
       card.querySelector('.menu-count').textContent = number.format(quantity);
       card.querySelector('.menu-minus').disabled = submittingOrder;
-      card.querySelector('.menu-plus').disabled = submittingOrder || quantity >= maxQuantity;
+      card.querySelector('.menu-plus').disabled = submittingOrder || !priced || quantity >= maxQuantity;
     }
   }
 
@@ -830,7 +831,7 @@
     byId('shop-order-bar').hidden = !cart.size;
     byId('sign-out').disabled = submittingOrder;
     const submit = byId('submit-shop-order');
-    submit.disabled = !cartReady || submittingOrder || !cart.size;
+    submit.disabled = !cartReady || submittingOrder || !totals;
     submit.textContent = submittingOrder ? 'Sending…' : 'Place pickup order';
   }
 

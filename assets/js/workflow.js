@@ -71,12 +71,39 @@ const BARRAK = (() => {
 
   // Custom items (such as a made-to-order cake) are only accepted on staff counter sales.
   // They carry their own name and USD price, because they are not in the catalog.
-  function orderLines(items, selections, { custom = false } = {}) {
+  function hasPrice(item) {
+    return item?.currency === 'USD' && Number.isFinite(item.price) && item.price >= 0;
+  }
+
+  function catalogPrice(value) {
+    const cents = Math.round(value * 100);
+    if (!Number.isFinite(value) || !Number.isSafeInteger(cents) || value < 0 || Math.abs(value * 100 - cents) > 1e-6) {
+      throw new Error('Enter a USD price of zero or more, with up to two decimal places.');
+    }
+    return cents / 100;
+  }
+
+  function editCatalogPrice(value, current, expected) {
+    const price = catalogPrice(value);
+    if (current !== expected && current !== price) {
+      throw new Error('This price changed. Refresh the catalog before trying again.');
+    }
+    return price;
+  }
+
+  function catalogRate(items) {
+    const rates = new Set(items.filter(hasPrice).map(item => item.lbpPerUsd));
+    return rates.size === 1 ? rates.values().next().value : undefined;
+  }
+
+  function orderLines(items, selections, { custom = false, exchangeRate, previous = [] } = {}) {
     const limit = items.length + (custom ? maxCustomLines : 0);
     if (!Array.isArray(selections) || !selections.length || selections.length > limit) {
       throw new Error('Add valid items before submitting the order.');
     }
     const byId = new Map(items.map(item => [item.id, item]));
+    const snapshots = new Map(previous.filter(hasPrice).map(line => [line.itemId, line]));
+    const customRate = custom ? exchangeRate ?? catalogRate(items) : undefined;
     const usedIds = new Set();
     let customCount = 0;
     return selections.map(line => {
@@ -89,7 +116,12 @@ const BARRAK = (() => {
         throw new Error(`Each item needs a quantity between 1 and ${maxQuantity}.`);
       }
       usedIds.add(id);
-      return item ? { itemId: item.id, quantity, name: item.name } : { ...customItem(line), quantity };
+      if (!item) return { ...customItem(line), quantity, lbpPerUsd: customRate };
+      const saved = snapshots.get(id);
+      if (saved) return { ...saved, quantity };
+      if (!hasPrice(item)) throw new Error(`${item.name} needs a selling price before it can be ordered.`);
+      return { itemId: id, quantity, name: item.name, price: item.price, currency: item.currency,
+        lbpPerUsd: exchangeRate ?? item.lbpPerUsd };
     });
   }
 
@@ -116,9 +148,9 @@ const BARRAK = (() => {
     return lines.reduce((total, line) => total + line.quantity, 0) * pointsPerItem;
   }
 
-  function revisePickupOrder(order, items, request) {
+  function revisePickupOrder(order, items, request, exchangeRate) {
     if (!pickupEditable(order)) throw new Error('Only active pickup orders can be edited.');
-    const lines = orderLines(items, request?.lines);
+    const lines = orderLines(items, request?.lines, { exchangeRate, previous: order.lines });
     const quantities = new Map(order.lines.map(line => [line.itemId, line.quantity]));
     if (lines.length === order.lines.length && lines.every(line => quantities.get(line.itemId) === line.quantity)) return order;
     checkOrderRevision(order, request?.updatedAt);
@@ -399,7 +431,8 @@ const BARRAK = (() => {
   }
 
   return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
-    orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, orderLines, customItem, customPrice, earnedPoints, revisePickupOrder,
+    orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, hasPrice, catalogPrice, editCatalogPrice, catalogRate,
+    orderLines, customItem, customPrice, earnedPoints, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
     visitProgram, visitProgress, visitGift, visitCustomers,
     maxWheelSlices, wheelSetup, saveWheel, newWheelRound, wheelWins, pickWheelSlice, wheelCode, wheelCodeText, spinWheel,

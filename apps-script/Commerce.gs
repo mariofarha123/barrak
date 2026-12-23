@@ -124,7 +124,7 @@ function editPickupOrder(orderId, request) {
   return withWriteLock_(() => {
     const book = openBook_();
     const order = readOrders_(book).find(entry => entry.id === id);
-    const edited = BARRAK.revisePickupOrder(order, readCatalog_(book).items, request);
+    const edited = BARRAK.revisePickupOrder(order, readCatalog_(book).items, request, readExchangeRate_(book));
     if (edited === order) return order;
     const contents = orderContents_(edited.lines);
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
@@ -201,7 +201,7 @@ function writeOrder_(request, kind, phone, status) {
     if (phone && !customer) throw new Error(BARRAK.noAccountMessage);
 
     const { items } = readCatalog_(book);
-    const lines = BARRAK.orderLines(items, request.lines, { custom: kind === 'counter' });
+    const lines = BARRAK.orderLines(items, request.lines, { custom: kind === 'counter', exchangeRate: readExchangeRate_(book) });
     const contents = orderContents_(lines);
     const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
     const customerName = customer ? accountName_(customer) : '';
