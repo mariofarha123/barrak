@@ -110,9 +110,13 @@
                   <h2 class="subtitle mb-1" id="items-heading">Items</h2>
                   <p class="text-small text-muted-brand mb-0" id="results-count" role="status">Loading menu…</p>
                 </div>
-                <button class="btn btn-soft" id="add-item" type="button" disabled>
-                  <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
-                </button>
+                <div class="d-flex flex-wrap gap-2 justify-content-end">
+                  <button class="btn btn-soft" id="manage-categories" type="button" disabled>Categories</button>
+                  <button class="btn btn-soft" id="create-custom-item" type="button" hidden disabled>Create custom item</button>
+                  <button class="btn btn-soft" id="add-item" type="button" disabled>
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
+                  </button>
+                </div>
               </div>
               <div class="catalog-filters">
                 <div class="search-field">
@@ -124,6 +128,12 @@
                 <select class="form-select" id="sort" disabled>
                   <option value="menu">Menu order</option>
                   <option value="name">Name A–Z</option>
+                </select>
+                <label class="visually-hidden" for="catalog-visibility">Item availability</label>
+                <select class="form-select" id="catalog-visibility" disabled>
+                  <option value="">All items</option>
+                  <option value="available">Available</option>
+                  <option value="hidden">Hidden</option>
                 </select>
               </div>
               <nav class="nav filter-tabs" id="category" aria-label="Catalog categories"></nav>
@@ -145,12 +155,12 @@
               <div class="card-header order-header">
                 <h2 class="subtitle mb-0" id="order-heading" tabindex="-1">Current order</h2>
                 <div class="order-header-actions">
-                  <button class="btn btn-soft btn-sm" id="add-custom-item" type="button" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> Custom item</button>
+                  <button class="btn btn-soft btn-sm" id="add-custom-item" type="button" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> One-off item</button>
                   <button class="btn-close d-md-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#order-panel" aria-label="Close order"></button>
                 </div>
               </div>
               <div class="card-body order-body">
-                <p class="text-small text-muted-brand mb-0" id="order-empty">Tap an item to add it to the sale, or add a custom item.</p>
+                <p class="text-small text-muted-brand mb-0" id="order-empty">Tap an item to add it to the sale, or add a one-off item.</p>
                 <ul class="list-group list-group-flush order-lines" id="order-lines" aria-label="Items in this order" hidden></ul>
               </div>
               <div class="card-footer order-footer">
@@ -467,7 +477,7 @@
           </div>
           <div class="item-info">
             <h3 class="subtitle item-name mb-0"></h3>
-            <p class="text-small item-meta"><span class="item-category"></span><span class="item-code"></span></p>
+            <p class="text-small item-meta"><span class="item-category"></span><span class="item-code"></span><strong class="item-hidden" hidden>Hidden</strong></p>
             <div>
               <p class="item-prices text-small mb-0" hidden>
                 <strong class="item-price"></strong>
@@ -499,9 +509,16 @@
             <label class="form-label" for="new-item-price">Selling price (USD)</label>
             <input class="form-control" id="new-item-price" type="number" inputmode="decimal" min="0" step="0.01" required>
           </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" id="new-item-hidden" type="checkbox" aria-describedby="new-item-hidden-help">
+            <label class="form-check-label" for="new-item-hidden">Hide item for later</label>
+            <p class="text-small text-muted-brand mb-0" id="new-item-hidden-help">Keep this item in the admin catalog until you make it available.</p>
+          </div>
           <label class="form-label" for="new-item-photo">Item photo <span class="text-muted-brand fw-normal">(optional)</span></label>
           <input class="form-control" id="new-item-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="new-item-photo-help">
           <p class="text-small text-muted-brand mt-2 mb-0" id="new-item-photo-help">Choose a JPEG, PNG, or WebP file up to 15 MB.</p>
+          <label class="form-label mt-3" for="new-item-notes">Staff notes</label>
+          <textarea class="form-control" id="new-item-notes" rows="2" maxlength="300" placeholder="Cake size, flavor, inscription or pickup details"></textarea>
           <p class="text-small order-message mt-2" id="add-item-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">
@@ -516,7 +533,7 @@
     <div class="modal-dialog modal-dialog-centered">
       <form class="modal-content" id="custom-item-form" novalidate>
         <div class="modal-header">
-          <h2 class="section-title modal-title" id="custom-item-title">Custom item</h2>
+          <h2 class="section-title modal-title" id="custom-item-title">Add one-off item</h2>
           <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
@@ -624,6 +641,23 @@
             </div>
           </div>
           <div class="mb-3">
+            <label class="form-label" for="edit-item-name">Item name</label>
+            <input class="form-control" id="edit-item-name" type="text" maxlength="120" required>
+          </div>
+          <div class="row g-2 mb-3">
+            <div class="col-sm-7">
+              <label class="form-label" for="edit-item-category">Category</label>
+              <select class="form-select" id="edit-item-category" required></select>
+            </div>
+            <div class="col-sm-5">
+              <label class="form-label" for="edit-item-visibility">Availability</label>
+              <select class="form-select" id="edit-item-visibility">
+                <option value="available">Available</option>
+                <option value="hidden">Hidden</option>
+              </select>
+            </div>
+          </div>
+          <div class="mb-3">
             <label class="form-label" for="edit-item-price">Selling price (USD)</label>
             <input class="form-control" id="edit-item-price" type="number" inputmode="decimal" min="0" step="0.01">
           </div>
@@ -649,11 +683,60 @@
             <input class="form-check-input" id="photo-remove" type="checkbox">
             <label class="form-check-label" for="photo-remove"><i class="bi bi-trash3" aria-hidden="true"></i> Remove the current photo</label>
           </div>
+          <label class="form-label mt-3" for="edit-item-notes">Staff notes</label>
+          <textarea class="form-control" id="edit-item-notes" rows="2" maxlength="300" placeholder="Cake size, flavor, inscription or pickup details"></textarea>
+          <div class="border-top mt-3 pt-3" id="item-delete-confirmation" hidden>
+            <p class="text-small mb-2" id="item-delete-message"></p>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-soft" id="cancel-item-delete" type="button">Go back</button>
+              <button class="btn btn-brand" id="confirm-item-delete" type="button">Delete from catalog</button>
+            </div>
+          </div>
           <p class="text-small order-message mt-2" id="edit-item-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">
+          <button class="btn btn-soft order-delete-button me-auto" id="delete-catalog-item" type="button">Delete item</button>
           <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
           <button class="btn btn-brand" id="save-item-edit" type="submit">Save changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal fade" id="category-modal" tabindex="-1" aria-labelledby="category-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <form class="modal-content" id="category-form">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="category-title">Manage categories</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label" for="category-choice">Category</label>
+          <select class="form-select mb-3" id="category-choice"></select>
+          <label class="form-label" for="category-name">Category name</label>
+          <input class="form-control mb-3" id="category-name" maxlength="120" required>
+          <div class="form-check">
+            <input class="form-check-input" id="category-staff-only" type="checkbox" aria-describedby="category-visibility-help">
+            <label class="form-check-label" for="category-staff-only">Staff only</label>
+          </div>
+          <p class="text-small text-muted-brand mb-0" id="category-visibility-help">Use this for custom cakes and items ordered at the counter.</p>
+          <div class="border-top mt-3 pt-3" id="category-delete-confirmation" hidden>
+            <p class="text-small mb-2" id="category-delete-message"></p>
+            <div id="category-move-fields" class="mb-2" hidden>
+              <label class="form-label" for="category-move">Move items to</label>
+              <select class="form-select" id="category-move"></select>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-soft" id="cancel-category-delete" type="button">Go back</button>
+              <button class="btn btn-brand" id="confirm-category-delete" type="button">Delete category</button>
+            </div>
+          </div>
+          <p class="text-small order-message mt-2 mb-0" id="category-feedback" role="status" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-soft order-delete-button me-auto" id="delete-category" type="button" hidden>Delete</button>
+          <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Close</button>
+          <button class="btn btn-brand" id="save-category" type="submit">Add category</button>
         </div>
       </form>
     </div>
@@ -677,12 +760,14 @@
             <h3 class="subtitle" id="edit-order-heading">Edit items</h3>
             <ul class="list-group list-group-flush" id="edit-order-lines" aria-label="Order items"></ul>
             <div class="border-top pt-3 mt-3">
-              <label class="form-label" for="edit-item-search">Search menu items</label>
-              <input class="form-control mb-2" id="edit-item-search" type="search" placeholder="Search by name or ID" autocomplete="off">
-              <div class="input-group">
-                <select class="form-select" id="edit-item-choice" aria-label="Menu item" data-search="off"></select>
-                <button class="btn btn-soft" id="add-edit-item" type="button" disabled>Add item</button>
+              <div class="d-flex align-items-center justify-content-between gap-2">
+                <label class="form-label mb-0" id="edit-item-search-label" for="edit-item-search">Find an item</label>
+                <button class="btn btn-link" type="button" id="cancel-replacement" hidden>Cancel replacement</button>
               </div>
+              <input class="form-control my-2" id="edit-item-search" type="search" placeholder="Search by name or ID" autocomplete="off">
+              <select class="form-select mb-2" id="edit-item-category-filter" aria-label="Filter order items by category"></select>
+              <p class="text-small text-muted-brand mb-1" id="edit-item-count" role="status"></p>
+              <div class="list-group edit-item-results" id="edit-item-results" aria-label="Matching menu items"></div>
             </div>
             <p class="text-small text-muted-brand mt-3 mb-0" id="edit-order-points"></p>
             <p class="text-small text-muted-brand mt-1 mb-0" id="edit-ready-note" hidden>Changing this pickup moves it back to Preparing.</p>

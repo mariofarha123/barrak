@@ -5,9 +5,10 @@ const customerSessionMethods = new Set([
   'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto', 'getCustomerVisits', 'recordCustomerVisit',
   'getCustomerWheel', 'spinWheel'
 ]);
-const customerMethods = new Set(['sendCustomerCode', 'verifyCustomerCode', ...customerSessionMethods]);
+const customerMethods = new Set(['sendCustomerCode', 'verifyCustomerCode', 'completeCustomerRegistration', ...customerSessionMethods]);
 const staffMethods = new Set([
-  'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPrice', 'saveItemPhoto', 'getItemPhoto', 'lookupCustomer',
+  'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPrice', 'saveItemPhoto', 'saveCatalogItem', 'deleteCatalogItem', 'getItemPhoto', 'lookupCustomer',
+  'saveCatalogCategory', 'deleteCatalogCategory',
   'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
   'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift',
   'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize'
@@ -139,7 +140,14 @@ export function createWebsiteApi(env) {
       if (!upstream.ok) throw new Error('Backend unavailable.');
       const body = await upstream.json();
       if (!body || (!Object.hasOwn(body, 'result') && !Object.hasOwn(body, 'error'))) throw new Error('Unexpected response.');
-      if (method === 'verifyCustomerCode' && body.result) {
+      if (method === 'verifyCustomerCode' && body.result?.registration) {
+        const { registration, phone } = body.result;
+        if (typeof registration !== 'string' || !/^[a-f0-9-]{36}$/i.test(registration) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
+          throw new Error('Unexpected registration.');
+        }
+        return reply(response, 200, { result: { registration, phone } });
+      }
+      if ((method === 'verifyCustomerCode' || method === 'completeCustomerRegistration') && body.result) {
         const { token, profile } = body.result;
         if (typeof token !== 'string' || !/^[a-f0-9-]{72}$/i.test(token) || !profile) throw new Error('Unexpected session.');
         response.setHeader('Set-Cookie', customerCookie(token, 21600));

@@ -98,7 +98,7 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 /* Catalog and current order */
 .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.catalog-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 8px; }
+.catalog-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 8px; }
 .search-field { position: relative; }
 .search-field .bi { position: absolute; top: 11px; left: 12px; color: var(--muted); pointer-events: none; }
 .search-field .form-control { padding-left: 36px; }
@@ -127,6 +127,7 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .item-info { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; padding: 10px; }
 .item-meta { display: flex; flex-wrap: wrap; gap: 4px 7px; margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }
 .item-name { overflow-wrap: anywhere; }
+.item-hidden { color: var(--brand-red-dark); }
 .item-add { min-height: 40px; margin-top: auto; }
 
 @supports (grid-template-rows: subgrid) {
@@ -174,6 +175,15 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .order-row-actions .btn + .btn { margin-inline-start: 7px; }
 .order-delete-button { --bs-btn-color: var(--brand-red-dark); }
 .edit-line-quantity { width: 68px; }
+.edit-order-line { flex-wrap: wrap; }
+.edit-item-results { max-height: 260px; overflow: auto; }
+.edit-item-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.edit-item-result-details { display: grid; min-width: 0; overflow-wrap: anywhere; text-align: start; }
+
+@media (max-width: 575px) {
+  .catalog-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .catalog-filters .search-field { grid-column: 1 / -1; }
+}
 .edit-order-line > span { min-width: 0; overflow-wrap: anywhere; }
 .customer-account, .exchange-rate-view { max-width: 760px; }
 .customer-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }

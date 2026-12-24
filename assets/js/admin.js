@@ -28,6 +28,7 @@
   });
   const orderFilters = barrakCatalog.filters(byId('order-filter'), renderOrders);
   const sort = byId('sort');
+  const catalogVisibility = byId('catalog-visibility');
   const grid = byId('item-grid');
   const exchangeRateForm = byId('exchange-rate-form');
   const exchangeRateInput = byId('lbp-exchange-rate');
@@ -39,15 +40,23 @@
   const addItemDialog = byId('add-item-modal');
   const addItemModal = bootstrap.Modal.getOrCreateInstance(addItemDialog);
   const addItemButton = byId('add-item');
+  const createCustomItemButton = byId('create-custom-item');
+  let addItemTrigger;
   const saveItemButton = byId('save-item');
   const newItemName = byId('new-item-name');
   const newItemCategory = byId('new-item-category');
   const newItemPrice = byId('new-item-price');
+  const newItemHidden = byId('new-item-hidden');
   const newItemPhoto = byId('new-item-photo');
+  const newItemNotes = byId('new-item-notes');
   const itemEditDialog = byId('edit-item-modal');
   const itemEditModal = bootstrap.Modal.getOrCreateInstance(itemEditDialog);
   const itemEditForm = byId('edit-item-form');
   const itemPriceInput = byId('edit-item-price');
+  const itemNameInput = byId('edit-item-name');
+  const itemCategoryInput = byId('edit-item-category');
+  const itemVisibilityInput = byId('edit-item-visibility');
+  const itemNotesInput = byId('edit-item-notes');
   const saveItemEditButton = byId('save-item-edit');
   let itemEdit;
   let itemRequestId;
@@ -59,8 +68,9 @@
   const editOrderForm = byId('edit-order-form');
   const editOrderItems = byId('edit-order-lines');
   const editItemSearch = byId('edit-item-search');
-  const editItemChoice = byId('edit-item-choice');
-  const addEditItem = byId('add-edit-item');
+  const editItemFilter = byId('edit-item-category-filter');
+  const editItemResults = byId('edit-item-results');
+  let replaceLineId;
   const saveOrderEdit = byId('save-order-edit');
   const discardOrderEdit = byId('discard-order-edit');
   const completeOrderButton = byId('complete-order');
@@ -75,6 +85,18 @@
   const salePointsForm = byId('sale-points-form');
   const salePhone = barrakPhone.field(byId('sale-points-phone'));
   const saveSalePoints = byId('save-sale-points');
+  const manageCategories = byId('manage-categories');
+  const categoryModalElement = byId('category-modal');
+  const categoryModal = bootstrap.Modal.getOrCreateInstance(categoryModalElement);
+  const categoryForm = byId('category-form');
+  const categoryChoice = byId('category-choice');
+  const categoryNameInput = byId('category-name');
+  const categoryStaffOnly = byId('category-staff-only');
+  const categoryMove = byId('category-move');
+  const saveCategoryButton = byId('save-category');
+  let editingCategory;
+  let categoryRequestId;
+  let savingCategory = false;
   let orderChangePending = false;
   let pendingOrderAction;
   let orderEdit;
@@ -179,8 +201,26 @@
 
   function fillCategories() {
     category.fill(state.categories);
+    createCustomItemButton.hidden = !customCategory();
     byId('item-count').textContent = number.format(state.catalog.length);
     byId('category-count').textContent = number.format(state.categories.length);
+  }
+
+  function customCategory() {
+    return state.categories.find(entry => entry.staffOnly && entry.name.toLowerCase() === 'custom');
+  }
+
+  function categoryOptions(categories = state.categories) {
+    return categories.map(entry => new Option(entry.staffOnly ? `${entry.name} · Staff only` : entry.name, entry.id));
+  }
+
+  function replaceCatalog(result) {
+    state.catalog = result.items;
+    state.categories = result.categories;
+    if (!state.categories.some(entry => entry.id === category.value)) category.select('');
+    fillCategories();
+    renderCatalog();
+    renderDraft();
   }
 
   function makeItemCard(item) {
@@ -197,6 +237,7 @@
     card.querySelector('.item-category').textContent = item.categoryName;
     card.querySelector('.item-name').textContent = item.name;
     card.querySelector('.item-code').textContent = `#${item.id}`;
+    card.querySelector('.item-hidden').hidden = !item.hidden;
     barrakCatalog.showPrice(card, item, state.exchangeRate);
     const add = card.querySelector('.item-add');
     add.dataset.itemId = item.id;
@@ -204,7 +245,7 @@
     add.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
     add.setAttribute('aria-label', `Add ${item.name} to order`);
     add.addEventListener('click', () => changeQuantity(item, 1));
-    add.disabled = state.saving || state.loading || quantity >= quantityLimit || !BARRAK.hasPrice(item);
+    add.disabled = state.saving || state.loading || quantity >= quantityLimit || item.hidden || !BARRAK.hasPrice(item);
     const photoAdd = card.querySelector('.item-photo-add');
     photoAdd.setAttribute('aria-label', `Add ${item.name} from photo`);
     photoAdd.disabled = add.disabled;
@@ -226,6 +267,7 @@
     const byItemId = searchValue.startsWith('#');
     const query = byItemId ? searchValue.slice(1).trim() : searchValue;
     const filtered = state.catalog.filter(item =>
+      (!catalogVisibility.value || Boolean(item.hidden) === (catalogVisibility.value === 'hidden')) &&
       (!category.value || item.categoryId === category.value) &&
       (!query || (byItemId ? item.id.toLocaleLowerCase() === query :
         [item.name, item.secondName, item.id].some(value => value.toLocaleLowerCase().includes(query))))
@@ -253,7 +295,7 @@
   }
 
   function changeQuantity(item, change, focusControl) {
-    if (state.saving || (change > 0 && state.loading)) return;
+    if (state.saving || (change > 0 && (state.loading || item.hidden))) return;
     const current = state.draft.get(item.id)?.quantity || 0;
     const quantity = current + change;
     if (quantity > quantityLimit) {
@@ -277,16 +319,17 @@
 
   function quantityButton(line, change) {
     const increase = change > 0;
+    const item = line.custom ? { id: line.itemId, name: line.name } : state.catalog.find(entry => entry.id === line.itemId);
     const button = make('button', 'btn btn-icon');
     button.type = 'button';
     button.dataset.id = line.itemId;
     button.dataset.change = change;
-    button.disabled = state.saving || (increase && (state.loading || line.quantity >= quantityLimit));
+    button.disabled = state.saving || (increase && (state.loading || !item || item.hidden || line.quantity >= quantityLimit));
     button.setAttribute('aria-label', `${increase ? 'Add one' : 'Remove one'} ${line.name}`);
     const icon = make('i', increase ? 'bi bi-plus' : 'bi bi-dash');
     icon.setAttribute('aria-hidden', 'true');
     button.append(icon);
-    button.addEventListener('click', () => changeQuantity({ id: line.itemId, name: line.name }, change, true));
+    button.addEventListener('click', () => changeQuantity(item || { id: line.itemId, name: line.name }, change, true));
     return button;
   }
 
@@ -309,8 +352,8 @@
       ? `${itemCount(quantity)} · ${byId('order-total').textContent}` : '';
     byId('view-order').hidden = !quantity;
     const canAdd = !state.saving && !state.loading;
-    byId('save-order').disabled = !quantity || !canAdd || total.unpriced > 0;
-    const pricedIds = new Set(state.catalog.filter(BARRAK.hasPrice).map(item => item.id));
+    byId('save-order').disabled = !quantity || !canAdd || total.unpriced > 0 || total.unavailable > 0;
+    const pricedIds = new Set(state.catalog.filter(item => !item.hidden && BARRAK.hasPrice(item)).map(item => item.id));
     grid.querySelectorAll('.item-add').forEach(button => {
       const quantity = state.draft.get(button.dataset.itemId)?.quantity;
       button.querySelector('span').textContent = quantity ? `Add · ${number.format(quantity)}` : 'Add';
@@ -344,8 +387,13 @@
     let lbp = 0;
     let lbpKnown = true;
     let unpriced = 0;
+    let unavailable = 0;
     for (const line of lines) {
       const item = saved || line.custom ? line : catalog.get(line.itemId);
+      if (!saved && !line.custom && (!item || item.hidden)) {
+        unavailable += line.quantity;
+        continue;
+      }
       if (!BARRAK.hasPrice(item)) {
         unpriced += line.quantity;
         continue;
@@ -355,7 +403,7 @@
       if (rate > 0) lbp += item.price * line.quantity * rate;
       else lbpKnown = false;
     }
-    return { usd: cents / 100, lbp: lbpKnown ? Math.round(lbp) : null, unpriced };
+    return { usd: cents / 100, lbp: lbpKnown ? Math.round(lbp) : null, unpriced, unavailable };
   }
 
   function renderSaleTotal(lines) {
@@ -364,7 +412,8 @@
     byId('order-total').textContent = usdMoney.format(total.usd);
     byId('order-total-lbp').textContent = [
       total.lbp !== null && total.usd ? lbpMoney.format(total.lbp) : '',
-      total.unpriced ? `Remove ${itemCount(total.unpriced)} without a price before completing the sale.` : ''
+      total.unpriced ? `Remove ${itemCount(total.unpriced)} without a price before completing the sale.` : '',
+      total.unavailable ? `Remove ${itemCount(total.unavailable)} that are unavailable before completing the sale.` : ''
     ].filter(Boolean).join(' · ');
     return total;
   }
@@ -498,6 +547,7 @@
 
   function closeOrderEditor() {
     orderEdit = undefined;
+    replaceLineId = undefined;
     editOrderForm.hidden = true;
     byId('edit-order-actions').hidden = true;
     byId('order-details-pricing').hidden = false;
@@ -516,28 +566,57 @@
     message('status-error');
     message('order-saved');
     editItemSearch.value = '';
+    editItemFilter.replaceChildren(new Option('All categories', ''), ...categoryOptions());
     renderOrderEdit();
     editItemSearch.focus();
   }
 
-  function fillEditItemChoice() {
-    const selected = editItemChoice.value;
+  function renderEditItemResults() {
+    if (!orderEdit) return;
+    const replacement = orderEdit.get(replaceLineId);
+    byId('edit-item-search-label').textContent = replacement ? `Replace ${replacement.name}` : 'Find an item';
+    byId('cancel-replacement').hidden = !replacement;
     const query = editItemSearch.value.trim().toLocaleLowerCase().replace(/^#/, '');
-    const choices = state.catalog.filter(item => BARRAK.hasPrice(item) && !orderEdit.has(item.id) &&
-      [item.name, item.secondName, item.categoryName, item.id].some(value => value?.toLocaleLowerCase().includes(query)));
-    editItemChoice.replaceChildren(new Option(choices.length ? 'Choose an item' : 'No matching items', ''),
-      ...choices.map(item => new Option(`${item.name} · ${item.categoryName} (#${item.id})`, item.id)));
-    if (choices.some(item => item.id === selected)) editItemChoice.value = selected;
-    addEditItem.disabled = !editItemChoice.value;
+    const choices = state.catalog.filter(item => !item.hidden && BARRAK.hasPrice(item) && !orderEdit.has(item.id) &&
+      (!editItemFilter.value || item.categoryId === editItemFilter.value) &&
+      query.split(/\s+/).every(word => [item.name, item.secondName, item.categoryName, item.id].some(value => value?.toLocaleLowerCase().includes(word))));
+    const shown = choices.slice(0, 8);
+    byId('edit-item-count').textContent = choices.length > shown.length
+      ? `${shown.length} of ${choices.length} results. Search to narrow the list.`
+      : choices.length ? `${choices.length} matching items` : 'No matching items';
+    editItemResults.replaceChildren(...shown.map(item => {
+      const button = make('button', 'list-group-item list-group-item-action edit-item-result');
+      button.type = 'button';
+      const details = make('span', 'edit-item-result-details');
+      details.append(make('strong', 'text-small', item.name),
+        make('span', 'text-small text-muted-brand', `${item.categoryName} · #${item.id} · ${usdMoney.format(item.price)}`));
+      button.append(details, make('span', 'text-small fw-bold', replacement ? 'Replace' : 'Add'));
+      button.addEventListener('click', () => {
+        if (orderChangePending) return;
+        const quantity = replacement ? replacement.quantity : 1;
+        if (replacement) orderEdit.delete(replacement.itemId);
+        orderEdit.set(item.id, { itemId: item.id, name: item.name, quantity });
+        replaceLineId = undefined;
+        editItemSearch.value = '';
+        renderOrderEdit();
+        editItemSearch.focus();
+      });
+      return button;
+    }));
   }
 
   function showEditPoints() {
     const lines = [...orderEdit.values()];
     const valid = lines.length > 0 && lines.every(line =>
-      Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= quantityLimit);
+      Number.isInteger(line.quantity) && line.quantity >= 1 && line.quantity <= editableQuantityLimit(line));
     saveOrderEdit.disabled = orderChangePending || !valid;
     message('edit-order-points', valid ? `${number.format(earnedPoints(lines))} pending points after saving` :
       lines.length ? '' : 'Add at least one item, or discard changes to cancel the order.');
+  }
+
+  function editableQuantityLimit(line) {
+    return state.catalog.some(item => item.id === line.itemId && !item.hidden) ? quantityLimit
+      : state.activeOrder.lines.find(item => item.itemId === line.itemId)?.quantity || 0;
   }
 
   function renderOrderEdit() {
@@ -548,7 +627,7 @@
       quantity.type = 'number';
       quantity.inputMode = 'numeric';
       quantity.min = 1;
-      quantity.max = quantityLimit;
+      quantity.max = editableQuantityLimit(line);
       quantity.required = true;
       quantity.value = line.quantity;
       quantity.setAttribute('aria-label', `Quantity for ${line.name}`);
@@ -561,14 +640,26 @@
       remove.setAttribute('aria-label', `Remove ${line.name}`);
       remove.addEventListener('click', () => {
         orderEdit.delete(line.itemId);
+        if (replaceLineId === line.itemId) replaceLineId = undefined;
         renderOrderEdit();
         editItemSearch.focus();
       });
-      controls.append(quantity, remove);
+      const replace = make('button', 'btn btn-soft', 'Replace');
+      replace.type = 'button';
+      replace.setAttribute('aria-label', `Replace ${line.name}`);
+      replace.addEventListener('click', () => {
+        replaceLineId = line.itemId;
+        editItemSearch.value = '';
+        editItemFilter.value = '';
+        renderEditItemResults();
+        editItemSearch.focus();
+        editItemSearch.scrollIntoView({ block: 'nearest' });
+      });
+      controls.append(quantity, replace, remove);
       row.append(make('span', 'text-small', line.name), controls);
       return row;
     }));
-    fillEditItemChoice();
+    renderEditItemResults();
     showEditPoints();
   }
 
@@ -592,7 +683,6 @@
       orderChangePending = false;
       saveOrderEdit.textContent = 'Save changes';
       controls.forEach(control => { control.disabled = false; });
-      addEditItem.disabled = !editItemChoice.value;
       showEditPoints();
     }
     if (edited) {
@@ -681,7 +771,7 @@
     const rateVersion = exchangeRateVersion;
     state.loading = true;
     byId('refresh').disabled = true;
-    addItemButton.disabled = true;
+    addItemButton.disabled = createCustomItemButton.disabled = true;
     byId('catalog-view').setAttribute('aria-busy', 'true');
     renderDraft();
     renderExchangeRate();
@@ -693,7 +783,7 @@
       state.orders = result.orders;
       if (rateVersion === exchangeRateVersion) setDisplayedExchangeRate(result.exchangeRate);
       state.loaded = true;
-      for (const control of [search, sort]) control.disabled = false;
+      for (const control of [search, sort, catalogVisibility, manageCategories]) control.disabled = false;
       fillCategories();
       renderCatalog();
       renderOrders();
@@ -708,6 +798,7 @@
       state.loading = false;
       byId('refresh').disabled = false;
       addItemButton.disabled = !state.loaded || !state.categories.length;
+      createCustomItemButton.disabled = !state.loaded;
       byId('catalog-view').setAttribute('aria-busy', 'false');
       renderDraft();
       renderExchangeRate();
@@ -761,17 +852,20 @@
     }
   }
 
-  function openAddItem() {
+  function openAddItem(trigger, custom = null) {
     addItemForm.reset();
     itemRequestId = undefined;
+    addItemTrigger = trigger;
+    byId('add-item-title').textContent = custom ? 'Create custom item' : 'Add menu item';
     message('add-item-error');
     message('item-added');
     newItemCategory.replaceChildren(
       new Option('Choose a category', ''),
-      ...state.categories.map(entry => new Option(entry.name, entry.id))
+      ...categoryOptions()
     );
-    newItemCategory.value = category.value;
-    addItemModal.show(addItemButton);
+    newItemCategory.value = custom?.id || category.value;
+    newItemCategory.disabled = Boolean(custom);
+    addItemModal.show(trigger);
   }
 
   async function addItem(event) {
@@ -785,8 +879,10 @@
       return;
     }
     itemRequestId ??= crypto.randomUUID();
-    const controls = [newItemName, newItemCategory, newItemPrice, newItemPhoto, saveItemButton];
-    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value, price: newItemPrice.valueAsNumber };
+    const controls = [newItemName, newItemCategory, newItemPrice, newItemHidden, newItemPhoto, newItemNotes, saveItemButton]
+      .filter(control => !control.disabled);
+    const request = { requestId: itemRequestId, name, categoryId: newItemCategory.value,
+      price: newItemPrice.valueAsNumber, notes: newItemNotes.value, hidden: newItemHidden.checked };
     const file = newItemPhoto.files[0];
     controls.forEach(control => { control.disabled = true; });
     saveItemButton.textContent = 'Saving…';
@@ -807,19 +903,25 @@
     fillCategories();
     const item = state.catalog.find(entry => entry.id === result.itemId);
     search.value = '';
+    catalogVisibility.value = item.hidden ? 'hidden' : '';
     category.select(item.categoryId);
     renderCatalog(item.id);
-    message('item-added', `${item.name} was added to ${item.categoryName}.`);
+    message('item-added', `${item.name} was added to ${item.categoryName}${item.hidden ? ' and saved as hidden' : ''}.`);
     addItemModal.hide();
   }
 
   function openItemEdit(item, preview, trigger) {
     if (state.loading || state.saving) return;
-    const expected = BARRAK.hasPrice(item) ? item.price : null;
-    itemEdit = { id: item.id, name: item.name, expected };
+    const price = BARRAK.hasPrice(item) ? item.price : null;
+    itemEdit = { ...item, price, hidden: Boolean(item.hidden), notes: item.notes || '' };
     itemEditForm.reset();
-    itemPriceInput.required = expected !== null;
-    itemPriceInput.value = expected === null ? '' : expected.toFixed(2);
+    itemNameInput.value = item.name;
+    itemCategoryInput.replaceChildren(...categoryOptions());
+    itemCategoryInput.value = item.categoryId;
+    itemVisibilityInput.value = item.hidden ? 'hidden' : 'available';
+    itemNotesInput.value = itemEdit.notes;
+    itemPriceInput.required = price !== null;
+    itemPriceInput.value = price === null ? '' : price.toFixed(2);
     byId('photo-item').textContent = item.name;
     byId('photo-item-meta').textContent = `${item.categoryName} · #${item.id}`;
     const currentPhoto = byId('photo-current');
@@ -828,9 +930,42 @@
     else currentPhoto.src = preview.src;
     byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
     photoRequestId = undefined;
+    byId('item-delete-confirmation').hidden = true;
     showChosenPhoto();
     message('edit-item-error');
     itemEditModal.show(trigger);
+  }
+
+  function showCategoryEditor(id = '') {
+    categoryChoice.replaceChildren(new Option('New category', ''), ...categoryOptions());
+    categoryChoice.value = id;
+    editingCategory = state.categories.find(entry => entry.id === id);
+    categoryNameInput.value = editingCategory?.name || '';
+    categoryStaffOnly.checked = Boolean(editingCategory?.staffOnly);
+    categoryRequestId = undefined;
+    byId('delete-category').hidden = !editingCategory;
+    byId('category-delete-confirmation').hidden = true;
+    saveCategoryButton.textContent = editingCategory ? 'Save category' : 'Add category';
+    message('category-feedback');
+  }
+
+  async function changeCategory(action) {
+    if (savingCategory) return;
+    savingCategory = true;
+    const controls = [...categoryForm.querySelectorAll('input, select, button')].filter(control => !control.disabled);
+    controls.forEach(control => { control.disabled = true; });
+    message('category-feedback');
+    try {
+      const { catalog, selected, feedback } = await action();
+      replaceCatalog(catalog);
+      showCategoryEditor(selected);
+      message('category-feedback', feedback);
+    } catch (error) {
+      message('category-feedback', errorText(error));
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+      savingCategory = false;
+    }
   }
 
   async function saveDraft() {
@@ -1208,7 +1343,7 @@
     });
   }
 
-  for (const control of [search, sort]) {
+  for (const control of [search, sort, catalogVisibility]) {
     control.addEventListener(control === search ? 'input' : 'change', () => {
       state.page = 1;
       message('item-added');
@@ -1224,6 +1359,7 @@
   }
   byId('clear-filters').addEventListener('click', () => {
     search.value = '';
+    catalogVisibility.value = '';
     category.select('');
     state.page = 1;
     renderCatalog();
@@ -1327,18 +1463,72 @@
     message('exchange-rate-feedback');
   });
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
-  addItemButton.addEventListener('click', openAddItem);
+  addItemButton.addEventListener('click', () => openAddItem(addItemButton));
+  createCustomItemButton.addEventListener('click', () => {
+    const custom = customCategory();
+    if (custom) openAddItem(createCustomItemButton, custom);
+  });
   addItemForm.addEventListener('submit', addItem);
+  manageCategories.addEventListener('click', () => {
+    showCategoryEditor(category.value);
+    categoryModal.show(manageCategories);
+  });
+  categoryModalElement.addEventListener('hide.bs.modal', event => {
+    if (savingCategory) event.preventDefault();
+  });
+  categoryModalElement.addEventListener('hidden.bs.modal', () => manageCategories.focus());
+  categoryChoice.addEventListener('change', () => showCategoryEditor(categoryChoice.value));
+  categoryForm.addEventListener('input', () => { categoryRequestId = undefined; });
+  categoryForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!byId('category-delete-confirmation').hidden) return;
+    const current = editingCategory;
+    const name = categoryNameInput.value.trim();
+    const staffOnly = categoryStaffOnly.checked;
+    categoryRequestId ||= crypto.randomUUID();
+    changeCategory(async () => {
+      const catalog = await data.saveCatalogCategory({
+        id: current?.id, name, staffOnly, requestId: categoryRequestId,
+        expectedName: current?.name, expectedStaffOnly: Boolean(current?.staffOnly)
+      });
+      const selected = current?.id || catalog.categories.find(entry => entry.name === name)?.id;
+      return { catalog, selected, feedback: `${name} saved.` };
+    });
+  });
+  byId('delete-category').addEventListener('click', () => {
+    if (!editingCategory || savingCategory) return;
+    const assigned = state.catalog.filter(item => item.categoryId === editingCategory.id).length;
+    categoryMove.replaceChildren(new Option('Choose a destination', ''),
+      ...categoryOptions(state.categories.filter(entry => entry.id !== editingCategory.id)));
+    byId('category-move-fields').hidden = !assigned;
+    byId('category-delete-message').textContent = assigned
+      ? `Move ${itemCount(assigned)} before removing ${editingCategory.name}. Staff-only items moved to a public category will stay hidden.`
+      : `Remove ${editingCategory.name} from the catalog?`;
+    byId('category-delete-confirmation').hidden = false;
+    (assigned ? categoryMove : byId('cancel-category-delete')).focus();
+  });
+  byId('cancel-category-delete').addEventListener('click', () => {
+    byId('category-delete-confirmation').hidden = true;
+    byId('delete-category').focus();
+  });
+  byId('confirm-category-delete').addEventListener('click', () => {
+    if (!editingCategory) return;
+    const { id, name } = editingCategory;
+    changeCategory(async () => ({
+      catalog: await data.deleteCatalogCategory(id, categoryMove.value),
+      selected: '', feedback: `${name} was deleted.`
+    }));
+  });
   itemEditDialog.addEventListener('shown.bs.modal', () => {
-    itemPriceInput.focus();
-    itemPriceInput.select();
+    itemNameInput.focus();
+    itemNameInput.select();
   });
   addItemForm.addEventListener('input', () => { itemRequestId = undefined; });
   addItemDialog.addEventListener('shown.bs.modal', () => newItemName.focus());
   addItemDialog.addEventListener('hide.bs.modal', event => {
     if (saveItemButton.disabled) event.preventDefault();
   });
-  addItemDialog.addEventListener('hidden.bs.modal', () => addItemButton.focus());
+  addItemDialog.addEventListener('hidden.bs.modal', () => addItemTrigger?.focus());
 
   itemEditDialog.addEventListener('hide.bs.modal', event => {
     if (saveItemEditButton.disabled) event.preventDefault();
@@ -1346,7 +1536,7 @@
   itemEditDialog.addEventListener('hidden.bs.modal', () => {
     itemEditForm.reset();
     showChosenPhoto();
-    if (itemEdit) grid.querySelector(`.item-edit[data-item-id="${CSS.escape(itemEdit.id)}"]`)?.focus();
+    if (itemEdit) (grid.querySelector(`.item-edit[data-item-id="${CSS.escape(itemEdit.id)}"]`) || search).focus();
     itemEdit = undefined;
   });
   orderDialog.addEventListener('hidden.bs.modal', () => {
@@ -1418,50 +1608,76 @@
     photoUpload.files = files.files;
     photoUpload.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  itemEditForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!itemEdit || saveItemEditButton.disabled) return;
-    const { id, name, expected } = itemEdit;
-    const price = itemPriceInput.value === '' ? null : itemPriceInput.valueAsNumber;
-    const file = photoUpload.files[0];
-    const changePhoto = Boolean(file) || photoRemove.checked;
-    if (price === expected && !changePhoto) {
-      itemEditModal.hide();
-      return;
-    }
-    const controls = [itemPriceInput, photoUpload, photoRemove, saveItemEditButton];
+  async function changeCatalogItem(action) {
+    if (saveItemEditButton.disabled) return;
+    const controls = [...itemEditForm.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
     controls.forEach(control => { control.disabled = true; });
     saveItemEditButton.textContent = 'Saving…';
     message('edit-item-error');
-    let priceSaved = false;
-    let errorMessage = '';
+    let feedback;
     try {
-      if (price !== expected) {
-        const saved = await data.saveItemPrice(id, price, expected);
-        Object.assign(state.catalog.find(item => item.id === id), saved);
-        itemEdit.expected = saved.price;
-        itemPriceInput.required = true;
-        priceSaved = true;
-      }
-      if (changePhoto) {
-        photoRequestId ??= crypto.randomUUID();
-        const imageUrl = await data.savePhoto(id, photoRequestId, file);
-        state.catalog.find(item => item.id === id).imageUrl = imageUrl;
-      }
+      feedback = await action();
     } catch (error) {
-      errorMessage = priceSaved ? `Price saved. ${errorText(error)}` : errorText(error);
+      message('edit-item-error', errorText(error));
     } finally {
       controls.forEach(control => { control.disabled = false; });
       saveItemEditButton.textContent = 'Save changes';
     }
-    if (priceSaved || !errorMessage) renderCatalog(id);
-    if (priceSaved) renderDraft();
-    if (errorMessage) {
-      message('edit-item-error', errorMessage);
+    if (!feedback) return;
+    fillCategories();
+    renderCatalog(itemEdit.id);
+    renderDraft();
+    message('item-added', feedback);
+    itemEditModal.hide();
+  }
+
+  itemEditForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!itemEdit || !byId('item-delete-confirmation').hidden) return;
+    const { id, name, price, hidden, categoryId, notes } = itemEdit;
+    const request = {};
+    const newPrice = itemPriceInput.value === '' ? null : itemPriceInput.valueAsNumber;
+    const newName = itemNameInput.value.trim();
+    const newHidden = itemVisibilityInput.value === 'hidden';
+    const newNotes = itemNotesInput.value.trim();
+    if (name !== newName) Object.assign(request, { name: newName, expectedName: name });
+    if (price !== newPrice) Object.assign(request, { price: newPrice, expectedPrice: price });
+    if (hidden !== newHidden) Object.assign(request, { hidden: newHidden, expectedHidden: hidden });
+    if (notes !== newNotes) Object.assign(request, { notes: newNotes, expectedNotes: notes });
+    if (categoryId !== itemCategoryInput.value) Object.assign(request, { categoryId: itemCategoryInput.value, expectedCategoryId: categoryId });
+    const file = photoUpload.files[0];
+    if (file || photoRemove.checked) request.photoRequestId = photoRequestId ||= crypto.randomUUID();
+    if (!Object.keys(request).length) {
+      itemEditModal.hide();
       return;
     }
-    message('item-added', `Changes saved for ${name}.`);
-    itemEditModal.hide();
+    changeCatalogItem(async () => {
+      const saved = await data.saveCatalogItem(id, request, file);
+      const item = state.catalog.find(entry => entry.id === id);
+      if (item) Object.assign(item, saved);
+      if (saved.name && state.draft.has(id)) state.draft.get(id).name = saved.name;
+      return `Changes saved for ${saved.name || name}.`;
+    });
+  });
+  byId('delete-catalog-item').addEventListener('click', () => {
+    if (!itemEdit) return;
+    message('edit-item-error');
+    byId('item-delete-message').textContent = `Delete ${itemEdit.name} from the catalog? Past orders will keep their item details.`;
+    byId('item-delete-confirmation').hidden = false;
+    byId('cancel-item-delete').focus();
+  });
+  byId('cancel-item-delete').addEventListener('click', () => {
+    byId('item-delete-confirmation').hidden = true;
+    byId('delete-catalog-item').focus();
+  });
+  byId('confirm-item-delete').addEventListener('click', () => {
+    if (!itemEdit) return;
+    const { id, name } = itemEdit;
+    changeCatalogItem(async () => {
+      await data.deleteCatalogItem(id);
+      state.catalog = state.catalog.filter(item => item.id !== id);
+      return `${name} was deleted.`;
+    });
   });
 
   async function applyOrderAction(action, queuedOrder) {
@@ -1504,20 +1720,18 @@
   editOrderButton.addEventListener('click', startOrderEdit);
   discardOrderEdit.addEventListener('click', () => { closeOrderEditor(); editOrderButton.focus(); });
   editOrderForm.addEventListener('submit', saveEditedOrder);
-  editItemSearch.addEventListener('input', fillEditItemChoice);
+  editItemSearch.addEventListener('input', renderEditItemResults);
+  editItemFilter.addEventListener('change', renderEditItemResults);
+  byId('cancel-replacement').addEventListener('click', () => {
+    replaceLineId = undefined;
+    renderEditItemResults();
+    editItemSearch.focus();
+  });
   editItemSearch.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      editItemChoice.focus();
+      editItemResults.querySelector('button')?.focus();
     }
-  });
-  editItemChoice.addEventListener('change', () => { addEditItem.disabled = !editItemChoice.value; });
-  addEditItem.addEventListener('click', () => {
-    const item = state.catalog.find(entry => entry.id === editItemChoice.value);
-    if (!orderEdit || !item || orderChangePending) return;
-    orderEdit.set(item.id, { itemId: item.id, name: item.name, quantity: 1 });
-    renderOrderEdit();
-    editItemSearch.focus();
   });
   cancelOrderButton.addEventListener('click', () => showOrderConfirmation('cancel'));
   deleteOrderButton.addEventListener('click', () => showOrderConfirmation('delete'));

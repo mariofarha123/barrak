@@ -10,6 +10,7 @@
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   let workbook;
   let gatewaySession;
+  let previewRegistration;
 
   function callGoogle(method, ...args) {
     if (gateway) return websiteRequest(method, ...args);
@@ -35,7 +36,7 @@
   function previewState() {
     return {
       images: {}, orders: [], redemptions: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
-      prices: {},
+      prices: {}, catalogEdits: {}, catalogCategories: {},
       exchangeRate: null,
       visitProgram: null, visitEvents: [], wheel: null, wheelSpins: [],
       ...JSON.parse(localStorage.getItem(previewKey))
@@ -52,13 +53,20 @@
     return navigator.locks ? navigator.locks.request(previewKey, commit) : commit();
   }
 
-  function previewCatalog(state) {
-    const categories = workbook.categories;
+  function previewCatalog(state, staff = false) {
+    const categories = [...workbook.categories, { id: 'custom-cakes', name: 'Custom', staffOnly: true }]
+      .map(category => ({ ...category, ...state.catalogCategories[category.id] }));
+    const originalIds = new Set(categories.map(category => category.id));
+    categories.push(...Object.values(state.catalogCategories).filter(category => !originalIds.has(category.id)));
+    const visible = categories.filter(category => !category.deleted && (staff || !category.staffOnly));
+    const byId = new Map(visible.map(category => [category.id, category]));
     const categoryOrder = new Map(categories.map(({ id }, index) => [id, index]));
     const items = [...workbook.items, ...state.createdItems.map(entry => entry.item)]
-      .sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId))
-      .map(item => ({ ...item, ...state.prices[item.id], imageUrl: state.images[item.id] ?? item.imageUrl }));
-    return { categories, items, exchangeRate: state.exchangeRate };
+      .map(item => ({ ...item, ...state.catalogEdits[item.id], ...state.prices[item.id], imageUrl: state.images[item.id] ?? item.imageUrl }))
+      .filter(item => !item.deleted && byId.has(item.categoryId) && (staff || !item.hidden))
+      .map(({ notes, ...item }) => ({ ...item, categoryName: byId.get(item.categoryId).name, ...(staff ? { notes: notes || '' } : {}) }))
+      .sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId));
+    return { categories: visible, items, exchangeRate: state.exchangeRate };
   }
 
   async function loadWorkbook() {
@@ -74,7 +82,7 @@
 
     await loadWorkbook();
     const state = previewState();
-    return { ...previewCatalog(state), orders: BARRAK.staffQueue(state.orders) };
+    return { ...previewCatalog(state, true), orders: BARRAK.staffQueue(state.orders) };
   }
 
   function liveSession() {
@@ -102,21 +110,46 @@
 
   async function signInCustomer(details) {
     if (bridge) return callGoogle('sendCustomerCode', details);
-    const firstName = details.firstName.trim();
-    const lastName = details.lastName.trim();
     const phone = BARRAK.requirePhone(details.phone);
-    if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60) {
-      throw new Error('Enter a first and last name, up to 60 characters each.');
-    }
-    const profile = { firstName, lastName, phone };
-    await updatePreview(state => { state.customers[phone] = profile; });
-    sessionStorage.setItem(sessionKey, phone);
-    localStorage.setItem(previewSessionKey, phone);
+    const existing = previewAccount(previewState(), phone);
+    if (existing) return startPreviewSession(existing);
+    if (details.firstName !== undefined || details.lastName !== undefined) return registerPreview(phone, details);
+    previewRegistration = { registration: crypto.randomUUID(), phone };
+    return previewRegistration;
+  }
+
+  function startPreviewSession(profile) {
+    sessionStorage.setItem(sessionKey, profile.phone);
+    localStorage.setItem(previewSessionKey, profile.phone);
     return profile;
+  }
+
+  async function registerPreview(phone, details) {
+    const names = BARRAK.customerNames(details);
+    const profile = await updatePreview(state => {
+      const existing = previewAccount(state, phone);
+      if (existing) return existing;
+      const account = { phone, ...names };
+      state.customers[phone] = account;
+      return account;
+    });
+    return startPreviewSession(profile);
   }
 
   async function verifyCustomer(challenge, code) {
     const session = await callGoogle('verifyCustomerCode', challenge, code);
+    return session.registration ? session : storeCustomerSession(session);
+  }
+
+  async function completeCustomerRegistration(registration, details) {
+    if (bridge) return storeCustomerSession(await callGoogle('completeCustomerRegistration', registration, details));
+    if (previewRegistration?.registration !== registration) throw new Error('Start sign-in again to create your account.');
+    const profile = await registerPreview(previewRegistration.phone, details);
+    previewRegistration = undefined;
+    return profile;
+  }
+
+  function storeCustomerSession(session) {
     if (gateway) {
       gatewaySession = session;
       sessionStorage.removeItem(liveSessionKey);
@@ -336,29 +369,37 @@
     if (bridge) return callGoogle('createItem', { ...request, photo: photo ? await encodePhoto(photo) : null });
 
     const price = BARRAK.catalogPrice(request.price);
+    const hidden = BARRAK.catalogHidden(request.hidden);
     const imageUrl = photo ? await savePreviewPhoto(request.requestId, photo) : '';
 
     return updatePreview(state => {
       const existing = state.createdItems.find(entry => entry.requestId === request.requestId);
-      if (existing) return { ...previewCatalog(state), itemId: existing.item.id };
+      if (existing) {
+        if (state.catalogEdits[existing.item.id]?.deleted) throw new Error('This item was deleted. Open Add item to start again.');
+        return { ...previewCatalog(state, true), itemId: existing.item.id };
+      }
 
-      const category = workbook.categories.find(entry => entry.id === request.categoryId);
+      const { items, categories } = previewCatalog(state, true);
+      const category = categories.find(entry => entry.id === request.categoryId);
       if (!category) throw new Error('Choose a category from the catalog.');
-      const { items } = previewCatalog(state);
-      const highestId = items.reduce((highest, item) => Math.max(highest, Number(item.id)), 0);
+      const highestId = [...workbook.items, ...state.createdItems.map(entry => entry.item)]
+        .reduce((highest, item) => Math.max(highest, Number(item.id) || 0), 0);
+      const name = BARRAK.catalogName(request.name);
       const item = {
         id: String(highestId + 1),
-        name: request.name,
-        secondName: request.name,
+        name,
+        secondName: name,
         categoryId: category.id,
         categoryName: category.name,
         currency: 'USD',
         price,
         lbpPerUsd: BARRAK.catalogRate(items),
+        hidden,
+        notes: BARRAK.catalogNotes(request.notes),
         imageUrl
       };
       state.createdItems.push({ requestId: request.requestId, item });
-      return { ...previewCatalog(state), itemId: item.id };
+      return { ...previewCatalog(state, true), itemId: item.id };
     });
   }
 
@@ -368,7 +409,7 @@
 
     const imageUrl = photo ? await savePreviewPhoto(requestId, photo) : '';
     return updatePreview(state => {
-      if (!previewCatalog(state).items.some(item => item.id === itemId)) throw new Error('This item could not be found.');
+      if (!previewCatalog(state, true).items.some(item => item.id === itemId)) throw new Error('This item could not be found.');
       state.images[itemId] = imageUrl;
       return imageUrl;
     });
@@ -378,13 +419,95 @@
     if (bridge) return callGoogle('saveItemPrice', itemId, value, expected);
     await loadWorkbook();
     return updatePreview(state => {
-      const item = previewCatalog(state).items.find(entry => entry.id === itemId);
+      const item = previewCatalog(state, true).items.find(entry => entry.id === itemId);
       if (!item) throw new Error('This item could not be found.');
       const current = BARRAK.hasPrice(item) ? item.price : null;
       const price = BARRAK.editCatalogPrice(value, current, expected);
       const update = { price, currency: 'USD' };
       state.prices = { ...state.prices, [itemId]: update };
       return update;
+    });
+  }
+
+  async function saveCatalogItem(itemId, request, file) {
+    const photoChanged = request.photoRequestId !== undefined;
+    const photo = photoChanged && file ? await preparePhoto(file) : null;
+    if (bridge) {
+      return callGoogle('saveCatalogItem', itemId, { ...request, ...(photoChanged ? { photo: photo ? await encodePhoto(photo) : null } : {}) });
+    }
+    await loadWorkbook();
+    const imageUrl = photo ? await savePreviewPhoto(request.photoRequestId, photo) : '';
+    return updatePreview(state => {
+      const { items, categories } = previewCatalog(state, true);
+      const item = items.find(entry => entry.id === itemId);
+      if (!item) throw new Error('This item could not be found.');
+      const changes = BARRAK.catalogChanges(request, item);
+      if ('categoryId' in changes) {
+        const category = categories.find(entry => entry.id === changes.categoryId);
+        if (!category) throw new Error('Choose an available category.');
+        changes.categoryName = category.name;
+      }
+      if ('price' in changes) state.prices[itemId] = { price: changes.price, currency: changes.currency };
+      if (photoChanged) state.images[itemId] = changes.imageUrl = imageUrl;
+      state.catalogEdits[itemId] = { ...state.catalogEdits[itemId], ...changes };
+      return changes;
+    });
+  }
+
+  async function deleteCatalogItem(itemId) {
+    if (bridge) return callGoogle('deleteCatalogItem', itemId);
+    await loadWorkbook();
+    return updatePreview(state => {
+      if (!state.catalogEdits[itemId]?.deleted && !previewCatalog(state, true).items.some(item => item.id === itemId)) {
+        throw new Error('This item could not be found.');
+      }
+      state.catalogEdits[itemId] = { ...state.catalogEdits[itemId], deleted: true };
+      return { id: itemId, deleted: true };
+    });
+  }
+
+  async function saveCatalogCategory(request) {
+    if (bridge) return callGoogle('saveCatalogCategory', request);
+    await loadWorkbook();
+    return updatePreview(state => {
+      const { categories } = previewCatalog(state, true);
+      const name = BARRAK.catalogName(request.name);
+      if (typeof request.staffOnly !== 'boolean') throw new Error('Choose who can see the category.');
+      const category = categories.find(entry => entry.id === request.id);
+      if (request.id && !category) throw new Error('This category could not be found.');
+      const requestId = category ? '' : BARRAK.requireRecordId(request.requestId);
+      if (requestId && Object.values(state.catalogCategories).some(entry => entry.requestId === requestId)) return previewCatalog(state, true);
+      if (categories.some(entry => entry !== category && entry.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error('A category with this name already exists.');
+      }
+      if (category && ((request.expectedName !== category.name && name !== category.name) ||
+          (request.expectedStaffOnly !== Boolean(category.staffOnly) && request.staffOnly !== Boolean(category.staffOnly)))) {
+        throw new Error('This category changed. Reopen it before trying again.');
+      }
+      const id = category?.id || requestId;
+      state.catalogCategories[id] = { ...state.catalogCategories[id], id, name, staffOnly: request.staffOnly,
+        ...(requestId ? { requestId } : {}) };
+      return previewCatalog(state, true);
+    });
+  }
+
+  async function deleteCatalogCategory(id, replacementId) {
+    if (bridge) return callGoogle('deleteCatalogCategory', id, replacementId);
+    await loadWorkbook();
+    return updatePreview(state => {
+      const { categories, items } = previewCatalog(state, true);
+      if (state.catalogCategories[id]?.deleted) return previewCatalog(state, true);
+      const category = categories.find(entry => entry.id === id);
+      if (!category) throw new Error('This category could not be found.');
+      const replacement = categories.find(entry => entry.id === replacementId && entry.id !== id);
+      const assigned = items.filter(item => item.categoryId === id);
+      if (assigned.length && !replacement) throw new Error('Choose a category to move the items to before deleting.');
+      for (const item of assigned) {
+        state.catalogEdits[item.id] = { ...state.catalogEdits[item.id], categoryId: replacement.id,
+          hidden: Boolean(item.hidden || (category.staffOnly && !replacement.staffOnly)) };
+      }
+      state.catalogCategories[id] = { ...state.catalogCategories[id], id, deleted: true };
+      return previewCatalog(state, true);
     });
   }
 
@@ -546,7 +669,7 @@
         return existing;
       }
 
-      const lines = BARRAK.orderLines(previewCatalog(state).items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate });
+      const lines = BARRAK.orderLines(previewCatalog(state, kind === 'counter').items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate });
       const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (phone) {
         order.pointsEarned = BARRAK.earnedPoints(lines);
@@ -563,7 +686,7 @@
     await loadWorkbook();
     return updatePreview(state => {
       const index = state.orders.findIndex(entry => entry.id === orderId);
-      const edited = BARRAK.revisePickupOrder(state.orders[index], previewCatalog(state).items, request, state.exchangeRate);
+      const edited = BARRAK.revisePickupOrder(state.orders[index], previewCatalog(state, true).items, request, state.exchangeRate);
       state.orders[index] = edited;
       return edited;
     });
@@ -639,6 +762,7 @@
     resumeCustomer,
     signInCustomer,
     verifyCustomer,
+    completeCustomerRegistration,
     signOutCustomer,
     load,
     loadShop,
@@ -659,6 +783,10 @@
     redeemWheelPrize,
     createItem,
     saveItemPrice,
+    saveCatalogItem,
+    deleteCatalogItem,
+    saveCatalogCategory,
+    deleteCatalogCategory,
     savePhoto,
     lookupCustomer,
     completeCounterSale,

@@ -11,12 +11,13 @@ function doPost(event) {
     }
     if (!Array.isArray(args)) return gatewayResponse_({ error: 'Invalid request.' });
     const customerActions = {
-      sendCustomerCode, verifyCustomerCode, endCustomerSession, getCustomerSession, getCustomerDashboard,
+      sendCustomerCode, verifyCustomerCode, completeCustomerRegistration, endCustomerSession, getCustomerSession, getCustomerDashboard,
       getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto, getCustomerVisits, recordCustomerVisit,
       getCustomerWheel, spinWheel
     };
     const staffActions = {
-      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, getItemPhoto, lookupCustomer,
+      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, saveCatalogItem, deleteCatalogItem, getItemPhoto, lookupCustomer,
+      saveCatalogCategory, deleteCatalogCategory,
       completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
       getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift,
       getWheelDashboard, saveWheel, startWheelRound, redeemWheelPrize

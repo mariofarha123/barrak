@@ -3,11 +3,7 @@ const SESSION_SECONDS = 21600;
 
 function sendCustomerCode(details) {
   const phone = BARRAK.requirePhone(details?.phone);
-  const firstName = text_(details.firstName);
-  const lastName = text_(details.lastName);
-  if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60) {
-    throw new Error('Enter a first and last name, up to 60 characters each.');
-  }
+  const names = details.firstName === undefined && details.lastName === undefined ? null : BARRAK.customerNames(details);
   const cache = CacheService.getScriptCache();
   const cooldown = `sms:${phone}`;
   withWriteLock_(() => {
@@ -18,7 +14,7 @@ function sendCustomerCode(details) {
   if (verification?.status !== 'pending' || !verification.sid) throw new Error('Could not send a code. Try again shortly.');
 
   const challenge = Utilities.getUuid();
-  cache.put(`challenge:${challenge}`, JSON.stringify({ phone, firstName, lastName, sid: verification.sid }), VERIFICATION_SECONDS);
+  cache.put(`challenge:${challenge}`, JSON.stringify({ phone, names, sid: verification.sid }), VERIFICATION_SECONDS);
   return { challenge, phone };
 }
 
@@ -33,17 +29,47 @@ function verifyCustomerCode(challenge, code) {
     throw new Error('That code could not be verified. Try again or request a new code.');
   }
   cache.remove(`challenge:${id}`);
-  const { phone, firstName, lastName } = pending;
-  withWriteLock_(() => {
-    const book = openBook_();
-    const existing = findCustomer_(book, phone);
-    const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
-    const values = [phone, firstName, lastName, new Date()];
-    applyCommerceWrites_(book, [existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values)]);
+  const { phone } = pending;
+  const profile = withWriteLock_(() => {
+    const names = pending.names || (pending.firstName && BARRAK.customerNames(pending));
+    return verifiedCustomer_(openBook_(), phone, names);
   });
+  if (profile) return customerSession_(profile);
+  const registration = Utilities.getUuid();
+  cache.put(`registration:${registration}`, phone, VERIFICATION_SECONDS);
+  return { registration, phone };
+}
+
+function completeCustomerRegistration(registration, details) {
+  const key = `registration:${recordId_(registration)}`;
+  const names = BARRAK.customerNames(details);
+  return withWriteLock_(() => {
+    const cache = CacheService.getScriptCache();
+    const phone = cache.get(key);
+    if (!phone) throw new Error('Your verification expired. Request a new SMS code.');
+    const session = customerSession_(verifiedCustomer_(openBook_(), phone, names));
+    cache.remove(key);
+    return session;
+  });
+}
+
+function verifiedCustomer_(book, phone, names) {
+  const existing = findCustomer_(book, phone);
+  if (existing?.profile.verified) {
+    const { firstName, lastName } = existing.profile;
+    return { phone, firstName, lastName };
+  }
+  if (!names) return null;
+  const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
+  const values = [phone, names.firstName, names.lastName, new Date()];
+  applyCommerceWrites_(book, [existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values)]);
+  return { phone, ...names };
+}
+
+function customerSession_(profile) {
   const token = `${Utilities.getUuid()}${Utilities.getUuid()}`;
-  cache.put(`session:${token}`, phone, SESSION_SECONDS);
-  return { token, profile: { phone, firstName, lastName } };
+  CacheService.getScriptCache().put(`session:${token}`, profile.phone, SESSION_SECONDS);
+  return { token, profile };
 }
 
 function endCustomerSession(token) {

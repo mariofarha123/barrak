@@ -1,5 +1,9 @@
 const ITEM_HEADERS = ['ID', 'ItemName', 'CategoryID', 'CategoryName', 'ItemOnlinePicture'];
 const ITEM_REQUEST_HEADER = 'AdminRequestID';
+const ITEM_STATUS_HEADER = 'CatalogStatus';
+const CATEGORY_HEADERS = ['ID', 'CategoryName'];
+const STAFF_ONLY_HEADER = 'StaffOnly';
+const ITEM_NOTES_HEADER = 'StaffNotes';
 const EXCHANGE_RATE_SHEET = 'Exchange Rate';
 const EXCHANGE_RATE_HEADERS = ['LBP per USD'];
 const PHOTO_MAX_BYTES = 1536 * 1024;
@@ -19,7 +23,7 @@ function doGet(event) {
 function getDashboard() {
   requireStaff_();
   const book = openBook_();
-  return { ...readCatalog_(book), orders: BARRAK.staffQueue(readOrders_(book)), exchangeRate: readExchangeRate_(book) };
+  return { ...readCatalog_(book, { includeHidden: true }), orders: BARRAK.staffQueue(readOrders_(book)), exchangeRate: readExchangeRate_(book) };
 }
 
 function readExchangeRate_(book) {
@@ -45,12 +49,9 @@ function saveExchangeRate(rate, expected) {
 function createItem(request) {
   requireStaff_();
   const requestId = recordId_(request?.requestId);
-  const name = text_(request.name);
+  const name = BARRAK.catalogName(request.name);
   const categoryId = text_(request.categoryId);
   const photo = photoUpload_(request.photo, requestId);
-  if (!name || name.length > 120 || name.startsWith('=')) {
-    throw new Error('Enter an item name of up to 120 characters that does not start with an equals sign.');
-  }
 
   return withWriteLock_(() => {
     const book = openBook_();
@@ -58,14 +59,19 @@ function createItem(request) {
     const catalog = readSheet_(sheet, ITEM_HEADERS);
     const { rows, columns } = catalog;
     const previous = rows.find(row => row[columns[ITEM_REQUEST_HEADER]] === requestId);
-    if (previous) return { ...readCatalog_(book, catalog), itemId: text_(previous[columns.ID]) };
+    if (previous) {
+      if (catalogStatus_(previous, columns) === 'Deleted') throw new Error('This item was deleted. Open Add item to start again.');
+      return { ...readCatalog_(book, { catalog, includeHidden: true }), itemId: text_(previous[columns.ID]) };
+    }
     const price = BARRAK.catalogPrice(request.price);
+    const hidden = BARRAK.catalogHidden(request.hidden);
 
-    const groups = readSheet_(namedSheet_(book, 'Categories'), ['ID', 'CategoryName']);
-    const group = groups.rows.find(row => text_(row[groups.columns.ID]) === categoryId && text_(row[groups.columns.CategoryName]));
-    const existingCategory = rows.find(row => (text_(row[columns.CategoryID]) || 'uncategorized') === categoryId && text_(row[columns.ID]));
+    const groups = readSheet_(namedSheet_(book, 'Categories'), CATEGORY_HEADERS);
+    const group = categoryRow_(groups, categoryId);
+    const existingCategory = !groups.rows.some(row => text_(row[groups.columns.ID]) === categoryId) &&
+      rows.find(row => (text_(row[columns.CategoryID]) || 'uncategorized') === categoryId && text_(row[columns.ID]));
     if (!group && !existingCategory) throw new Error('Choose an existing category from the catalog.');
-    const defaultRate = BARRAK.catalogRate(readCatalog_(book, catalog, groups).items);
+    const defaultRate = BARRAK.catalogRate(readCatalog_(book, { catalog, groups }).items);
 
     let highestId = 0;
     let highestSort = 0;
@@ -80,7 +86,8 @@ function createItem(request) {
     const id = highestId + 1;
     if (!Number.isSafeInteger(id)) throw new Error('The next item ID is outside the supported range.');
 
-    ensureItemColumns_(sheet, columns, ['Buy', 'BuyCurrencyID', 'BlackRate', ITEM_REQUEST_HEADER]);
+    const notes = BARRAK.catalogNotes(request.notes);
+    ensureItemColumns_(sheet, columns, ['Buy', 'BuyCurrencyID', 'BlackRate', ITEM_REQUEST_HEADER, ITEM_STATUS_HEADER, ITEM_NOTES_HEADER]);
 
     const values = {
       ID: id,
@@ -94,6 +101,8 @@ function createItem(request) {
       BuyCurrencyID: 1,
       BlackRate: defaultRate ?? '',
       ItemOnlinePicture: photo ? storePhoto_(photo) : validateImageUrl_(request.imageUrl),
+      [ITEM_STATUS_HEADER]: hidden ? 'Hidden' : 'Available',
+      [ITEM_NOTES_HEADER]: notes,
       [ITEM_REQUEST_HEADER]: requestId
     };
     const row = Array(sheet.getLastColumn()).fill('');
@@ -101,7 +110,7 @@ function createItem(request) {
       if (columns[header] !== undefined) row[columns[header]] = value;
     }
     sheet.appendRow(row.map(sheetText_));
-    return { ...readCatalog_(book, { columns, rows: [...rows, row] }, groups), itemId: String(id) };
+    return { ...readCatalog_(book, { catalog: { columns, rows: [...rows, row] }, groups, includeHidden: true }), itemId: String(id) };
   });
 }
 
@@ -115,6 +124,174 @@ function ensureItemColumns_(sheet, columns, headers) {
   }
 }
 
+function catalogStatus_(row, columns) {
+  const state = text_(row[columns[ITEM_STATUS_HEADER]]).toLowerCase();
+  if (state === 'deleted') return 'Deleted';
+  return !state || state === 'available' ? 'Available' : 'Hidden';
+}
+
+function saveCatalogItem(itemId, request) {
+  requireStaff_();
+  if (!request || typeof request !== 'object' || Array.isArray(request)) throw new Error('Invalid item changes.');
+  const photoChanged = Object.prototype.hasOwnProperty.call(request, 'photo');
+  const photo = photoChanged ? photoUpload_(request.photo, recordId_(request.photoRequestId)) : null;
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const sheet = namedSheet_(book, 'Merged Items');
+    const { rows, columns } = readSheet_(sheet, ITEM_HEADERS);
+    const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId) && text_(row[columns.ItemName]));
+    const row = rows[index];
+    if (!row || catalogStatus_(row, columns) === 'Deleted') throw new Error('This item could not be found.');
+    const item = {
+      name: text_(row[columns.ItemName]), secondName: text_(row[columns.ItemSecondName]),
+      hidden: catalogStatus_(row, columns) === 'Hidden', price: row[columns.Buy],
+      currency: text_(row[columns.BuyCurrencyID]) === '1' ? 'USD' : '',
+      categoryId: text_(row[columns.CategoryID]) || 'uncategorized', notes: text_(row[columns[ITEM_NOTES_HEADER]])
+    };
+    const changes = BARRAK.catalogChanges(request, item);
+    const values = {};
+    if ('name' in changes) values.ItemName = changes.name;
+    if ('secondName' in changes && columns.ItemSecondName !== undefined) values.ItemSecondName = changes.secondName;
+    if ('price' in changes) Object.assign(values, { Buy: changes.price, BuyCurrencyID: 1 });
+    if ('hidden' in changes) values[ITEM_STATUS_HEADER] = changes.hidden ? 'Hidden' : 'Available';
+    if ('notes' in changes) values[ITEM_NOTES_HEADER] = changes.notes;
+    if ('categoryId' in changes) {
+      const groups = readSheet_(namedSheet_(book, 'Categories'), CATEGORY_HEADERS);
+      const group = categoryRow_(groups, changes.categoryId);
+      if (!group) throw new Error('Choose an available category.');
+      changes.categoryName = text_(group[groups.columns.CategoryName]);
+      Object.assign(values, {
+        CategoryID: group[groups.columns.ID], CategoryName: changes.categoryName,
+        CategorySortNo: group[groups.columns.CategorySortNo] ?? ''
+      });
+    }
+    if (photoChanged) {
+      changes.imageUrl = photo ? storePhoto_(photo) : '';
+      values.ItemOnlinePicture = changes.imageUrl;
+    }
+    const entries = Object.entries(values);
+    ensureItemColumns_(sheet, columns, Object.keys(values));
+    if (entries.length) {
+      applyCommerceWrites_(book, entries.map(([header, value]) => setCells_(sheet, index + 2, columns[header], [value])));
+    }
+    const rate = row[columns.BlackRate];
+    return { ...changes, ...(changes.currency ? { lbpPerUsd: Number.isFinite(rate) && rate > 0 ? rate : null } : {}) };
+  });
+}
+
+function categoryRow_(groups, id) {
+  const { rows, columns } = groups;
+  return rows.find(row => text_(row[columns.ID]) === id && text_(row[columns.CategoryName]) && catalogStatus_(row, columns) !== 'Deleted');
+}
+
+function staffCategory_(value) {
+  return value === true || /^true$/i.test(text_(value));
+}
+
+function saveCatalogCategory(request) {
+  requireStaff_();
+  const name = BARRAK.catalogName(request?.name);
+  if (typeof request.staffOnly !== 'boolean') throw new Error('Choose who can see the category.');
+  const id = text_(request.id);
+  const requestId = id ? '' : recordId_(request.requestId);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const sheet = namedSheet_(book, 'Categories');
+    const groups = readSheet_(sheet, CATEGORY_HEADERS);
+    const { rows, columns } = groups;
+    const row = id ? categoryRow_(groups, id) : rows.find(entry => entry[columns[ITEM_REQUEST_HEADER]] === requestId);
+    if ((id && !row) || (row && catalogStatus_(row, columns) === 'Deleted')) throw new Error('This category could not be found.');
+    if (row && !id) return readCatalog_(book, { includeHidden: true });
+    if (rows.some(entry => entry !== row && catalogStatus_(entry, columns) !== 'Deleted' &&
+      text_(entry[columns.CategoryName]).toLowerCase() === name.toLowerCase())) {
+      throw new Error('A category with this name already exists.');
+    }
+    ensureItemColumns_(sheet, columns, ['CategorySortNo', STAFF_ONLY_HEADER, ITEM_STATUS_HEADER, ITEM_REQUEST_HEADER]);
+    if (!row) {
+      const next = Math.max(0, ...rows.map(entry => Number(entry[columns.ID]) || 0)) + 1;
+      const sort = Math.max(0, ...rows.map(entry => Number(entry[columns.CategorySortNo]) || 0)) + 1;
+      const values = Array(sheet.getLastColumn()).fill('');
+      values[columns.ID] = next;
+      values[columns.CategoryName] = name;
+      values[columns.CategorySortNo] = sort;
+      values[columns[STAFF_ONLY_HEADER]] = String(request.staffOnly);
+      values[columns[ITEM_STATUS_HEADER]] = 'Available';
+      values[columns[ITEM_REQUEST_HEADER]] = requestId;
+      applyCommerceWrites_(book, [appendCells_(sheet, values)]);
+    } else {
+      const line = rows.indexOf(row) + 2;
+      const currentName = text_(row[columns.CategoryName]);
+      const currentStaffOnly = staffCategory_(row[columns[STAFF_ONLY_HEADER]]);
+      if ((request.expectedName !== currentName && name !== currentName) ||
+          (request.expectedStaffOnly !== currentStaffOnly && request.staffOnly !== currentStaffOnly)) {
+        throw new Error('This category changed. Reopen it before trying again.');
+      }
+      const writes = [setCells_(sheet, line, columns.CategoryName, [name]),
+        setCells_(sheet, line, columns[STAFF_ONLY_HEADER], [String(request.staffOnly)])];
+      if (name !== currentName) {
+        const items = namedSheet_(book, 'Merged Items');
+        const catalog = readSheet_(items, ITEM_HEADERS);
+        catalog.rows.forEach((item, index) => {
+          if (text_(item[catalog.columns.CategoryID]) === id && catalogStatus_(item, catalog.columns) !== 'Deleted') {
+            writes.push(setCells_(items, index + 2, catalog.columns.CategoryName, [name]));
+          }
+        });
+      }
+      applyCommerceWrites_(book, writes);
+    }
+    return readCatalog_(book, { includeHidden: true });
+  });
+}
+
+function deleteCatalogCategory(categoryId, replacementId) {
+  requireStaff_();
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const sheet = namedSheet_(book, 'Categories');
+    const groups = readSheet_(sheet, CATEGORY_HEADERS);
+    const id = text_(categoryId);
+    const index = groups.rows.findIndex(row => text_(row[groups.columns.ID]) === id && text_(row[groups.columns.CategoryName]));
+    if (index < 0) throw new Error('This category could not be found.');
+    const category = groups.rows[index];
+    if (catalogStatus_(category, groups.columns) === 'Deleted') return readCatalog_(book, { includeHidden: true });
+    const items = namedSheet_(book, 'Merged Items');
+    const { rows, columns } = readSheet_(items, ITEM_HEADERS);
+    const assigned = rows.flatMap((row, index) =>
+      text_(row[columns.CategoryID]) === id && catalogStatus_(row, columns) !== 'Deleted' ? [index + 2] : []);
+    const replacement = text_(replacementId) !== id && categoryRow_(groups, text_(replacementId));
+    if (assigned.length && !replacement) throw new Error('Choose a category to move the items to before deleting.');
+    ensureItemColumns_(sheet, groups.columns, [ITEM_STATUS_HEADER]);
+    const moved = [setCells_(sheet, index + 2, groups.columns[ITEM_STATUS_HEADER], ['Deleted'])];
+    if (assigned.length) {
+      const hide = staffCategory_(category[groups.columns[STAFF_ONLY_HEADER]]) && !staffCategory_(replacement[groups.columns[STAFF_ONLY_HEADER]]);
+      ensureItemColumns_(items, columns, ['CategorySortNo', ...(hide ? [ITEM_STATUS_HEADER] : [])]);
+      for (const row of assigned) {
+        moved.push(setCells_(items, row, columns.CategoryID, [replacement[groups.columns.ID]]),
+          setCells_(items, row, columns.CategoryName, [replacement[groups.columns.CategoryName]]),
+          setCells_(items, row, columns.CategorySortNo, [replacement[groups.columns.CategorySortNo] ?? '']));
+        if (hide) moved.push(setCells_(items, row, columns[ITEM_STATUS_HEADER], ['Hidden']));
+      }
+    }
+    applyCommerceWrites_(book, moved);
+    return readCatalog_(book, { includeHidden: true });
+  });
+}
+
+function deleteCatalogItem(itemId) {
+  requireStaff_();
+  return withWriteLock_(() => {
+    const sheet = namedSheet_(openBook_(), 'Merged Items');
+    const { rows, columns } = readSheet_(sheet, ITEM_HEADERS);
+    const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId) && text_(row[columns.ItemName]));
+    if (index < 0) throw new Error('This item could not be found.');
+    if (catalogStatus_(rows[index], columns) !== 'Deleted') {
+      ensureItemColumns_(sheet, columns, [ITEM_STATUS_HEADER]);
+      sheet.getRange(index + 2, columns[ITEM_STATUS_HEADER] + 1).setValue('Deleted');
+    }
+    return { id: text_(itemId), deleted: true };
+  });
+}
+
 function saveItemPrice(itemId, value, expected) {
   requireStaff_();
   return withWriteLock_(() => {
@@ -122,7 +299,7 @@ function saveItemPrice(itemId, value, expected) {
     const sheet = namedSheet_(book, 'Merged Items');
     const { rows, columns } = readSheet_(sheet, ITEM_HEADERS);
     const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId) && text_(row[columns.ItemName]));
-    if (index < 0) throw new Error('This item could not be found.');
+    if (index < 0 || catalogStatus_(rows[index], columns) === 'Deleted') throw new Error('This item could not be found.');
     const row = rows[index];
     const previous = row[columns.Buy];
     const current = text_(row[columns.BuyCurrencyID]) === '1' && Number.isFinite(previous) && previous >= 0 ? previous : null;
@@ -154,7 +331,7 @@ function updateItemImage_(itemId, imageReference) {
     const sheet = namedSheet_(openBook_(), 'Merged Items');
     const { rows, columns } = readSheet_(sheet, ['ID', 'ItemOnlinePicture']);
     const index = rows.findIndex(row => text_(row[columns.ID]) === text_(itemId));
-    if (index < 0) throw new Error('This item could not be found.');
+    if (index < 0 || catalogStatus_(rows[index], columns) === 'Deleted') throw new Error('This item could not be found.');
     const reference = imageReference();
     sheet.getRange(index + 2, columns.ItemOnlinePicture + 1).setValue(reference);
     return reference;
@@ -169,9 +346,9 @@ function getItemPhoto(reference) {
 function getCustomerItemPhoto(token, reference) {
   sessionPhone_(token);
   if (!photoId_(reference)) throw new Error('Photo unavailable.');
-  const sheet = namedSheet_(openBook_(), 'Merged Items');
-  const { rows, columns } = readSheet_(sheet, ['ItemOnlinePicture']);
-  if (!rows.some(row => text_(row[columns.ItemOnlinePicture]) === reference)) throw new Error('Photo unavailable.');
+  if (!readCatalog_(openBook_()).items.some(item => item.imageUrl === reference)) {
+    throw new Error('Photo unavailable.');
+  }
   return readItemPhoto_(reference);
 }
 
@@ -259,22 +436,25 @@ function readSheet_(sheet, required) {
   return { rows, columns };
 }
 
-function readCatalog_(
-  book,
+function readCatalog_(book, {
   catalog = readSheet_(namedSheet_(book, 'Merged Items'), ITEM_HEADERS),
-  groups = readSheet_(namedSheet_(book, 'Categories'), ['ID', 'CategoryName'])
-) {
+  groups = readSheet_(namedSheet_(book, 'Categories'), CATEGORY_HEADERS),
+  includeHidden = false
+} = {}) {
 
   const populated = (row, id, name) => text_(row[id]) && text_(row[name]);
+  const deletedCategories = new Set(groups.rows.filter(row => catalogStatus_(row, groups.columns) === 'Deleted')
+    .map(row => text_(row[groups.columns.ID])));
   const orderedCategories = groups.rows
-    .filter(row => populated(row, groups.columns.ID, groups.columns.CategoryName))
+    .filter(row => populated(row, groups.columns.ID, groups.columns.CategoryName) && !deletedCategories.has(text_(row[groups.columns.ID])))
     .map(row => ({
       id: text_(row[groups.columns.ID]),
       name: text_(row[groups.columns.CategoryName]),
+      staffOnly: staffCategory_(row[groups.columns[STAFF_ONLY_HEADER]]),
       sort: sortValue_(row[groups.columns.CategorySortNo])
     }))
     .sort((a, b) => a.sort - b.sort);
-  const categories = new Map(orderedCategories.map(({ id, name }) => [id, { id, name }]));
+  const categories = new Map(orderedCategories.map(({ sort, ...category }) => [category.id, category]));
   const seen = new Set();
   const items = [];
   for (const row of catalog.rows) {
@@ -283,7 +463,10 @@ function readCatalog_(
     if (!id && !name) continue;
     if (!id || !name || seen.has(id)) throw new Error(`Merged Items requires a unique ID and name for each item. Check "${name || id}".`);
     seen.add(id);
+    const status = catalogStatus_(row, catalog.columns);
+    if (status === 'Deleted' || (status === 'Hidden' && !includeHidden)) continue;
     const categoryId = text_(row[catalog.columns.CategoryID]) || 'uncategorized';
+    if (deletedCategories.has(categoryId) || (!includeHidden && categories.get(categoryId)?.staffOnly)) continue;
     if (!categories.has(categoryId)) {
       categories.set(categoryId, { id: categoryId, name: text_(row[catalog.columns.CategoryName]) || 'Uncategorized' });
     }
@@ -295,16 +478,18 @@ function readCatalog_(
       sellingPrice.lbpPerUsd = lbpPerUsd;
     }
     items.push({
-      id, name, categoryId, categoryName: categories.get(categoryId).name,
+      id, name, categoryId, categoryName: categories.get(categoryId).name, hidden: status === 'Hidden',
       secondName: text_(row[catalog.columns.ItemSecondName]),
       imageUrl: validPhotoReference_(text_(row[catalog.columns.ItemOnlinePicture])),
+      ...(includeHidden ? { notes: text_(row[catalog.columns[ITEM_NOTES_HEADER]]) } : {}),
       ...sellingPrice,
       sort: sortValue_(row[catalog.columns.ItemSortNo])
     });
   }
   const categoryOrder = new Map(Array.from(categories.keys(), (id, index) => [id, index]));
   items.sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId) || a.sort - b.sort);
-  return { categories: Array.from(categories.values()), items: items.map(({ sort, ...item }) => item) };
+  return { categories: Array.from(categories.values()).filter(category => includeHidden || !category.staffOnly),
+    items: items.map(({ sort, ...item }) => item) };
 }
 
 function recordId_(value) {

@@ -18,8 +18,11 @@
   let cartReady = false;
   let submittingOrder = false;
   let verification;
+  let registration;
   let orderRequestId;
   let activityRequest = 0;
+  let catalogRequest = 0;
+  let catalogKey = '';
   let refreshingActivityFor;
   let loadingVisitsFor;
   // Stamp snapshots arrive from check-ins and from the regular refresh; only the newest request is shown.
@@ -103,7 +106,7 @@
 
   // Shows every missing or invalid field of the current step and focuses the first one.
   function signInReady() {
-    const ids = verification ? ['verification-code'] : ['first-name', 'last-name', 'customer-phone'];
+    const ids = registration ? ['first-name', 'last-name'] : verification ? ['verification-code'] : ['customer-phone'];
     const invalid = ids.map(byId).filter(input => !checkField(input));
     invalid[0]?.focus();
     return !invalid.length;
@@ -442,15 +445,26 @@
     signInButton.disabled = true;
     signInButton.textContent = 'Signing in…';
     try {
-      const code = BARRAK.phoneText(byId('verification-code').value);
-      const profile = verification ? await data.verifyCustomer(verification.challenge, code) : await data.signInCustomer({
-        firstName: byId('first-name').value,
-        lastName: byId('last-name').value,
-        phone: phone.number()
-      });
+      let profile;
+      if (registration) {
+        profile = await data.completeCustomerRegistration(registration.registration, {
+          firstName: byId('first-name').value, lastName: byId('last-name').value
+        });
+      } else if (verification) {
+        profile = await data.verifyCustomer(verification.challenge, BARRAK.phoneText(byId('verification-code').value));
+      } else {
+        profile = await data.signInCustomer({ phone: phone.number() });
+      }
+      if (profile.registration) {
+        registration = profile;
+        verification = undefined;
+        toggleSignInStep();
+        byId('first-name').focus();
+        return;
+      }
       if (profile.challenge) {
         verification = profile;
-        toggleVerification();
+        toggleSignInStep();
         byId('verification-code').focus();
         return;
       }
@@ -458,41 +472,52 @@
       phone.refresh();
       clearFieldErrors();
       verification = undefined;
-      toggleVerification();
+      registration = undefined;
+      toggleSignInStep();
       showCustomerView(profile);
       byId('shop-title').focus();
     } catch (error) {
       message('sign-in-error', error.message || 'Sign-in could not be completed.');
     } finally {
       signInButton.disabled = false;
-      signInButton.textContent = verification ? 'Verify and sign in' : data.live ? 'Send SMS code' : 'Sign in';
+      signInButton.textContent = signInLabel();
     }
   }
 
-  function toggleVerification() {
+  function signInLabel() {
+    if (registration) return 'Create account';
+    if (verification) return 'Verify code';
+    return data.live ? 'Send SMS code' : 'Continue';
+  }
+
+  function toggleSignInStep() {
     const active = Boolean(verification);
-    byId('sign-in-details').hidden = active;
-    byId('sign-in-details').disabled = active;
+    const creating = Boolean(registration);
+    byId('sign-in-details').hidden = byId('sign-in-details').disabled = active || creating;
+    byId('sign-in-profile').hidden = byId('sign-in-profile').disabled = !creating;
+    byId('registration-phone').textContent = creating ? `Save your name for ${registration.phone}.` : '';
     byId('sign-in-verification').hidden = !active;
     byId('verification-code').required = active;
     byId('verification-code').disabled = !active;
     byId('verification-code').value = '';
     fieldError(byId('verification-code'));
     byId('verification-sent').textContent = active ? `Enter the 6-digit code we sent to ${verification.phone}.` : '';
-    byId('sign-in-title').textContent = active ? 'Check your phone' : 'Sign in';
-    byId('sign-in-intro').hidden = active;
-    byId('change-phone').hidden = !active;
+    byId('sign-in-title').textContent = creating ? 'Create your account' : active ? 'Check your phone' : 'Sign in';
+    byId('sign-in-intro').hidden = active || creating;
+    byId('change-phone').hidden = !active && !creating;
+    byId('change-phone').textContent = active ? 'Use a different number or resend' : 'Use a different number';
   }
 
   function signOut() {
     const openPanel = [rewardsElement, ordersElement, cartElement].find(panel => panel.classList.contains('show'));
-    openPanel?.addEventListener('hidden.bs.offcanvas', () => byId('first-name').focus(), { once: true });
+    openPanel?.addEventListener('hidden.bs.offcanvas', () => phone.input.focus(), { once: true });
     rewardsDrawer.hide();
     ordersDrawer.hide();
     cartDrawer.hide();
     data.signOutCustomer();
     cart.clear();
     catalog.clear();
+    catalogKey = '';
     visibleLimit = pageSize;
     activityLimit = activityPageSize;
     activitySnapshot = undefined;
@@ -525,7 +550,7 @@
     byId('shop-results').textContent = 'Loading menu…';
     showCustomerView(null);
     history.replaceState(null, '', location.pathname + location.search);
-    if (!openPanel) byId('first-name').focus();
+    if (!openPanel) phone.input.focus();
   }
 
   function makeMenuCard(item) {
@@ -621,7 +646,7 @@
     const top = make('div', 'order-card-top');
     const title = make('p', 'order-title');
     title.append(make('span', '', 'Pickup '), make('strong', 'order-code', data.orderCode(order)));
-    top.append(title, make('span', `activity-tag text-small ${order.status === 'Ready' ? 'tone-red' : 'tone-cream'}`, pickupLabels[order.status]));
+    top.append(title, make('span', `activity-tag pickup-status-tag text-small ${order.status === 'Ready' ? 'tone-red' : 'tone-cream'}`, pickupLabels[order.status]));
     card.append(top);
     if (order.lines.length) card.append(make('p', 'order-items', orderItems(order)));
     card.append(pickupTracker(order.status));
@@ -838,22 +863,30 @@
   async function load() {
     const profile = customer;
     if (!profile) return;
+    const menuRequest = ++catalogRequest;
     const request = ++activityRequest;
     const stamps = ++stampRequest;
     try {
       const snapshot = await data.loadShop();
       if (customer !== profile) return;
-      catalog = new Map(snapshot.items.map(item => [item.id, item]));
-      category.fill(snapshot.categories);
-      for (const id of cart.keys()) {
-        if (!catalog.has(id)) {
-          cart.delete(id);
-          orderRequestId = undefined;
+      const key = JSON.stringify([snapshot.categories, snapshot.items]);
+      if (menuRequest === catalogRequest && key !== catalogKey) {
+        catalogKey = key;
+        catalog = new Map(snapshot.items.map(item => [item.id, item]));
+        category.fill(snapshot.categories);
+        let removed = false;
+        for (const id of cart.keys()) {
+          if (!catalog.has(id)) {
+            cart.delete(id);
+            orderRequestId = undefined;
+            removed = true;
+          }
         }
+        search.disabled = false;
+        renderMenu();
+        if (removed) message('cart-error', 'The menu changed. Unavailable items were removed from your order.');
       }
-      search.disabled = false;
       message('shop-error');
-      renderMenu();
       if (request === activityRequest) showActivity(snapshot);
       showStamps(snapshot.visits, stamps);
       showWheel(snapshot.wheel);
@@ -887,6 +920,7 @@
       await load();
     } catch (error) {
       message('cart-error', error.message || 'The order could not be placed.');
+      if (/unavailable/i.test(error.message || '')) await load();
     } finally {
       submittingOrder = false;
       renderCart();
@@ -914,9 +948,12 @@
   byId('change-phone').addEventListener('click', () => {
     if (signInButton.disabled) return;
     verification = undefined;
-    toggleVerification();
+    registration = undefined;
+    byId('first-name').value = byId('last-name').value = '';
+    clearFieldErrors();
+    toggleSignInStep();
     message('sign-in-error');
-    signInButton.textContent = 'Send SMS code';
+    signInButton.textContent = signInLabel();
     byId('customer-phone').focus();
   });
   byId('sign-out').addEventListener('click', signOut);
@@ -956,11 +993,12 @@
     byId('sign-in-visit').querySelector('.bi').className = 'bi bi-gift';
   }
   if (data.live) {
-    signInButton.textContent = 'Send SMS code';
     window.setInterval(refreshActivity, 8000);
+    window.setInterval(() => { if (!document.hidden && !submittingOrder) load(); }, 30000);
     window.addEventListener('focus', refreshActivity);
     document.addEventListener('visibilitychange', refreshActivity);
   }
+  signInButton.textContent = signInLabel();
   // The sign-in screen stays invisible until it is final, so its reveal plays once and nothing moves
   // afterwards: the saved session has been checked and the fonts are in (or two seconds have passed).
   const fontsLoaded = Promise.race([

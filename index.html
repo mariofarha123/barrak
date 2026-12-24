@@ -47,10 +47,11 @@
       <section class="sign-in-card" aria-labelledby="sign-in-title">
         <p class="sign-in-visit" id="sign-in-visit" hidden><i class="bi bi-cup-hot-fill" aria-hidden="true"></i><span id="sign-in-visit-text">Sign in to collect today’s stamp.</span></p>
         <h1 class="sign-in-title" id="sign-in-title">Sign in</h1>
-        <p class="sign-in-intro" id="sign-in-intro">Order ahead and collect your rewards. New here? Signing in creates your account.</p>
+        <p class="sign-in-intro" id="sign-in-intro">Use your phone number to find your orders and rewards.</p>
         <form id="sign-in-form" novalidate>
-          <fieldset id="sign-in-details">
-            <legend class="visually-hidden">Your details</legend>
+          <fieldset id="sign-in-profile" hidden disabled>
+            <legend class="visually-hidden">Create your account</legend>
+            <p class="sign-in-help" id="registration-phone"></p>
             <div class="sign-in-names">
               <div>
                 <label class="form-label" for="first-name">First name <span class="required-mark" aria-hidden="true">*</span></label>
@@ -63,6 +64,9 @@
                 <p class="field-error" id="last-name-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
               </div>
             </div>
+          </fieldset>
+          <fieldset id="sign-in-details">
+            <legend class="visually-hidden">Your phone number</legend>
             <div class="sign-in-phone" id="sign-in-phone">
               <label class="form-label" for="customer-phone">Phone number <span class="required-mark" aria-hidden="true">*</span></label>
               <div class="input-group" dir="ltr">
@@ -83,7 +87,7 @@
           </div>
           <p class="sign-in-alert" id="sign-in-error" role="alert" hidden></p>
           <button class="btn btn-brand w-100 sign-in-submit" id="submit-sign-in" type="submit" disabled>Sign in</button>
-          <button class="btn btn-link sign-in-change" id="change-phone" type="button" hidden>Use a different number or resend</button>
+          <button class="btn btn-link sign-in-change" id="change-phone" type="button" hidden>Use a different number</button>
         </form>
       </section>
     </div>

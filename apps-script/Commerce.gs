@@ -127,7 +127,7 @@ function editPickupOrder(orderId, request) {
   return withWriteLock_(() => {
     const book = openBook_();
     const order = readOrders_(book).find(entry => entry.id === id);
-    const edited = BARRAK.revisePickupOrder(order, readCatalog_(book).items, request, readExchangeRate_(book));
+    const edited = BARRAK.revisePickupOrder(order, readCatalog_(book, { includeHidden: true }).items, request, readExchangeRate_(book));
     if (edited === order) return order;
     const contents = orderContents_(edited.lines);
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
@@ -203,7 +203,7 @@ function writeOrder_(request, kind, phone, status) {
     if (kind === 'customer' && !customer) throw new Error('Your session expired. Sign in again.');
     if (phone && !customer) throw new Error(BARRAK.noAccountMessage);
 
-    const { items } = readCatalog_(book);
+    const { items } = readCatalog_(book, { includeHidden: kind === 'counter' });
     const lines = BARRAK.orderLines(items, request.lines, { custom: kind === 'counter', exchangeRate: readExchangeRate_(book) });
     const contents = orderContents_(lines);
     const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
@@ -275,7 +275,8 @@ function ledgerRows_(book) {
 function findCustomer_(book, phone) {
   const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, false);
   const rows = commerceRows_(sheet, CUSTOMER_HEADERS);
-  const index = rows.findIndex(row => row[0] === phone);
+  const verifiedIndex = rows.findIndex(row => row[3] && row[0] && BARRAK.normalizePhone(row[0]) === phone);
+  const index = verifiedIndex >= 0 ? verifiedIndex : rows.findIndex(row => row[0] && BARRAK.normalizePhone(row[0]) === phone);
   if (index < 0) return null;
   const [, firstName, lastName, verified] = rows[index];
   return { row: index + 2, profile: { phone, firstName: text_(firstName), lastName: text_(lastName), verified: Boolean(verified) } };

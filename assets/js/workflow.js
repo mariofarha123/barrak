@@ -91,34 +91,104 @@ const BARRAK = (() => {
     return price;
   }
 
+  function catalogName(value) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name || name.length > 120 || name.startsWith('=')) {
+      throw new Error('Enter an item name of up to 120 characters that does not start with an equals sign.');
+    }
+    return name;
+  }
+
+  function catalogChanges(request, item) {
+    const changes = {};
+    if (Object.prototype.hasOwnProperty.call(request, 'name')) {
+      const name = catalogName(request.name);
+      if (item.name !== request.expectedName && item.name !== name) {
+        throw new Error('This item name changed. Reopen the editor before trying again.');
+      }
+      changes.name = name;
+      if (item.secondName === item.name) changes.secondName = name;
+    }
+    if (Object.prototype.hasOwnProperty.call(request, 'hidden')) {
+      const next = catalogHidden(request.hidden);
+      const hidden = Boolean(item.hidden);
+      if (hidden !== request.expectedHidden && hidden !== next) {
+        throw new Error('This item’s availability changed. Reopen the editor before trying again.');
+      }
+      changes.hidden = next;
+    }
+    if (Object.prototype.hasOwnProperty.call(request, 'price')) {
+      changes.price = editCatalogPrice(request.price, hasPrice(item) ? item.price : null, request.expectedPrice);
+      changes.currency = 'USD';
+    }
+    if (Object.prototype.hasOwnProperty.call(request, 'categoryId')) {
+      const categoryId = typeof request.categoryId === 'string' ? request.categoryId.trim() : '';
+      if (!categoryId) throw new Error('Choose a category.');
+      if (item.categoryId !== request.expectedCategoryId && item.categoryId !== categoryId) {
+        throw new Error('This item’s category changed. Reopen the editor before trying again.');
+      }
+      changes.categoryId = categoryId;
+    }
+    if (Object.prototype.hasOwnProperty.call(request, 'notes')) {
+      const notes = catalogNotes(request.notes);
+      if ((item.notes || '') !== request.expectedNotes && (item.notes || '') !== notes) {
+        throw new Error('These notes changed. Reopen the editor before trying again.');
+      }
+      changes.notes = notes;
+    }
+    return changes;
+  }
+
+  function catalogHidden(value = false) {
+    if (typeof value !== 'boolean') throw new Error('Choose an item availability.');
+    return value;
+  }
+
+  function catalogNotes(value) {
+    const notes = typeof value === 'string' ? value.trim() : '';
+    if (notes.length > 300) throw new Error('Keep item notes to 300 characters.');
+    return notes;
+  }
+
+  function customerNames(details) {
+    const firstName = typeof details?.firstName === 'string' ? details.firstName.trim() : '';
+    const lastName = typeof details?.lastName === 'string' ? details.lastName.trim() : '';
+    if (!firstName || !lastName || firstName.length > 60 || lastName.length > 60) {
+      throw new Error('Enter a first and last name, up to 60 characters each.');
+    }
+    return { firstName, lastName };
+  }
+
   function catalogRate(items) {
     const rates = new Set(items.filter(hasPrice).map(item => item.lbpPerUsd));
     return rates.size === 1 ? rates.values().next().value : undefined;
   }
 
   function orderLines(items, selections, { custom = false, exchangeRate, previous = [] } = {}) {
-    const limit = items.length + (custom ? maxCustomLines : 0);
+    const byId = new Map(items.filter(item => !item.hidden).map(item => [item.id, item]));
+    const snapshots = new Map(previous.filter(hasPrice).map(line => [line.itemId, line]));
+    const limit = new Set([...byId.keys(), ...snapshots.keys()]).size + (custom ? maxCustomLines : 0);
     if (!Array.isArray(selections) || !selections.length || selections.length > limit) {
       throw new Error('Add valid items before submitting the order.');
     }
-    const byId = new Map(items.map(item => [item.id, item]));
-    const snapshots = new Map(previous.filter(hasPrice).map(line => [line.itemId, line]));
     const customRate = custom ? exchangeRate ?? catalogRate(items) : undefined;
     const usedIds = new Set();
     let customCount = 0;
     return selections.map(line => {
       const item = line?.custom ? null : byId.get(line?.itemId);
       if (line?.custom && (!custom || ++customCount > maxCustomLines)) throw new Error('Custom items can only be added by the cashier.');
-      if (!line?.custom && !item) throw new Error('An item is currently unavailable.');
+      const saved = line?.custom ? null : snapshots.get(line?.itemId);
+      if (!line?.custom && !item && (!saved || line.quantity > saved.quantity)) {
+        throw new Error(saved ? `${saved.name} is unavailable. Keep or reduce its saved quantity.` : 'An item is currently unavailable.');
+      }
       const id = item ? item.id : String(line.itemId ?? '');
       const quantity = line.quantity;
       if (usedIds.has(id) || !Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) {
         throw new Error(`Each item needs a quantity between 1 and ${maxQuantity}.`);
       }
       usedIds.add(id);
-      if (!item) return { ...customItem(line), quantity, lbpPerUsd: customRate };
-      const saved = snapshots.get(id);
       if (saved) return { ...saved, quantity };
+      if (!item) return { ...customItem(line), quantity, lbpPerUsd: customRate };
       if (!hasPrice(item)) throw new Error(`${item.name} needs a selling price before it can be ordered.`);
       return { itemId: id, quantity, name: item.name, price: item.price, currency: item.currency,
         lbpPerUsd: exchangeRate ?? item.lbpPerUsd };
@@ -430,8 +500,9 @@ const BARRAK = (() => {
     return { ...order, kind: 'counter', customerPhone: phone, pointsEarned: earnedPoints(order.lines), updatedAt: new Date().toISOString() };
   }
 
-  return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, requirePhone, orderActive, nextStatus, pickupEditable,
+  return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone, orderActive, nextStatus, pickupEditable,
     orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, hasPrice, catalogPrice, editCatalogPrice, catalogRate,
+    catalogName, catalogChanges, catalogHidden, catalogNotes, customerNames,
     orderLines, customItem, customPrice, earnedPoints, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
     visitProgram, visitProgress, visitGift, visitCustomers,
