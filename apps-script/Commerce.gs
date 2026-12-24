@@ -2,6 +2,9 @@ const ORDER_HEADERS = ['OrderID', 'SavedAt', 'Status', 'Items', 'Kind', 'Phone',
 const CUSTOMER_HEADERS = ['Phone', 'FirstName', 'LastName', 'VerifiedAt'];
 const LEDGER_HEADERS = ['EventID', 'Phone', 'OrderID', 'PointsDelta', 'Reason', 'RecordedAt'];
 const REDEMPTION_REASON = 'redemption';
+const TIMESTAMP_HEADERS = ['SavedAt', 'UpdatedAt', 'VerifiedAt', 'RecordedAt', 'RoundStartedAt', 'SpunAt', 'ValidUntil', 'RedeemedAt'];
+const TIMESTAMP_FORMAT = 'mmm d, yyyy h:mm am/pm';
+const TIMESTAMP_ZONE = 'Asia/Beirut';
 
 function getStaffOrders(includeExchangeRate) {
   requireStaff_();
@@ -66,7 +69,7 @@ function creditCounterSale(orderId, value) {
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
     applyCommerceWrites_(book, [
       setCells_(sheet, order.row, 5, [phone, linked.customerName, linked.pointsEarned]),
-      setCells_(sheet, order.row, 9, [linked.updatedAt]),
+      setCells_(sheet, order.row, 9, [new Date(linked.updatedAt)]),
       pointEntry_(book, linked, linked.pointsEarned, 'credit')
     ]);
     return linked;
@@ -131,7 +134,7 @@ function editPickupOrder(orderId, request) {
     applyCommerceWrites_(book, [
       setCells_(sheet, order.row, 2, [edited.status, contents]),
       setCells_(sheet, order.row, 7, [edited.pointsEarned]),
-      setCells_(sheet, order.row, 9, [edited.updatedAt])
+      setCells_(sheet, order.row, 9, [new Date(edited.updatedAt)])
     ]);
     return edited;
   });
@@ -153,7 +156,7 @@ function updateOrderStatus(orderId, status, expectedRevision) {
     const updated = { ...order, status, updatedAt: BARRAK.nextOrderUpdate(order) };
     const writes = [
       setCells_(sheet, order.row, 2, [status]),
-      setCells_(sheet, order.row, 9, [updated.updatedAt])
+      setCells_(sheet, order.row, 9, [new Date(updated.updatedAt)])
     ];
     if (status === 'Completed' && order.customerPhone && order.pointsEarned > 0) {
       writes.push(pointEntry_(book, updated, order.pointsEarned, 'credit'));
@@ -208,7 +211,8 @@ function writeOrder_(request, kind, phone, status) {
     const savedAt = new Date().toISOString();
     const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent: 0, updatedAt: savedAt };
     const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
-    const writes = [appendCells_(sheet, [id, savedAt, status, contents, kind, phone, customerName, pointsEarned, 0, savedAt])];
+    const time = new Date(savedAt);
+    const writes = [appendCells_(sheet, [id, time, status, contents, kind, phone, customerName, pointsEarned, 0, time])];
     if (status === 'Completed' && pointsEarned) writes.push(pointEntry_(book, order, pointsEarned, 'credit'));
     applyCommerceWrites_(book, writes);
     return order;
@@ -248,7 +252,7 @@ function addRefund_(book, order, writes) {
 
 function pointEntry_(book, order, delta, reason, recordedAt = new Date().toISOString()) {
   const ledger = commerceTable_(book, 'LoyaltyLedger', LEDGER_HEADERS, true);
-  return appendCells_(ledger, [`${reason}:${order.id}`, order.customerPhone, order.id, delta, reason, recordedAt]);
+  return appendCells_(ledger, [`${reason}:${order.id}`, order.customerPhone, order.id, delta, reason, new Date(recordedAt)]);
 }
 
 function pointBalance_(ledger) {
@@ -304,7 +308,26 @@ function readOrders_(book) {
 
 function commerceRows_(sheet, headers) {
   if (!sheet || sheet.getLastRow() <= 1) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(headers.length, sheet.getMaxColumns())).getValues();
+  const range = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(headers.length, sheet.getMaxColumns()));
+  const rows = range.getValues();
+  const columns = timestampColumns_(headers);
+  if (!rows.some(row => columns.some(column => row[column] instanceof Date || typeof row[column] === 'number'))) {
+    return rows;
+  }
+  const formulas = range.getFormulas();
+  rows.forEach((row, index) => {
+    for (const column of columns) {
+      const value = row[column];
+      const match = formulas[index][column]?.match(/\+N\("(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)"\)$/i);
+      if (match) row[column] = match[1];
+      else if (value instanceof Date) row[column] = value.toISOString();
+    }
+  });
+  return rows;
+}
+
+function timestampColumns_(headers) {
+  return headers.flatMap((header, index) => TIMESTAMP_HEADERS.includes(header) ? [index] : []);
 }
 
 function commerceTable_(book, name, headers, writable) {
@@ -323,12 +346,29 @@ function commerceTable_(book, name, headers, writable) {
     if (width < headers.length) sheet.insertColumnsAfter(width, headers.length - width);
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.setFrozenRows(1);
+    for (const column of timestampColumns_(headers)) {
+      sheet.getRange(2, column + 1, sheet.getMaxRows() - 1).setNumberFormat(TIMESTAMP_FORMAT);
+      sheet.setColumnWidth(column + 1, 180);
+    }
   }
   return sheet;
 }
 
 function commerceValues_(values) {
-  return { values: values.map(value => ({ userEnteredValue: typeof value === 'number' ? { numberValue: value } : { stringValue: String(value) } })) };
+  return { values: values.map(value => {
+    let userEnteredValue;
+    if (value instanceof Date) userEnteredValue = { formulaValue: timestampFormula_(value) };
+    else if (typeof value === 'number') userEnteredValue = { numberValue: value };
+    else userEnteredValue = { stringValue: String(value) };
+    return { userEnteredValue };
+  }) };
+}
+
+function timestampFormula_(date) {
+  const localTime = Utilities.formatDate(date, TIMESTAMP_ZONE, "yyyy-MM-dd'T'HH:mm:ss");
+  const serial = Date.parse(localTime + 'Z') / 86400000 + 25569;
+  // N(text) adds zero to the sheet's local datetime and keeps the exact UTC instant for the API.
+  return `=${serial}+N("${date.toISOString()}")`;
 }
 
 function appendCells_(sheet, values) {

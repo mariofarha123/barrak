@@ -58,8 +58,8 @@ function spinWheel(token, requestId) {
     if (!spins.some(entry => entry.id === spin.id)) {
       const sheet = commerceTable_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS, true);
       applyCommerceWrites_(book, [appendCells_(sheet, [
-        spin.id, spin.spunAt, spin.round, spin.phone, spin.name, spin.sliceId, spin.prize,
-        spin.code, spin.validUntil, spin.win ? 'Unused' : 'No prize', ''
+        spin.id, new Date(spin.spunAt), spin.round, spin.phone, spin.name, spin.sliceId, spin.prize,
+        spin.code, spin.validUntil ? new Date(spin.validUntil) : '', spin.win ? 'Unused' : 'No prize', ''
       ])]);
       spins.push(spin);
     }
@@ -95,7 +95,7 @@ function startWheelRound(expectedRound) {
     const wheel = BARRAK.newWheelRound(current, text_(expectedRound), () => Utilities.getUuid());
     if (wheel !== current) {
       const setup = commerceTable_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS, true);
-      applyCommerceWrites_(book, [setCells_(setup, 2, 0, [wheel.round, wheel.roundStartedAt])]);
+      applyCommerceWrites_(book, [setCells_(setup, 2, 0, [wheel.round, new Date(wheel.roundStartedAt)])]);
     }
     return BARRAK.wheelDashboard(wheel, readWheelSpins_(book)).wheel;
   });
@@ -108,7 +108,7 @@ function redeemWheelPrize(request) {
     const spins = readWheelSpins_(book);
     const redeemed = BARRAK.redeemWheelPrize(spins, request);
     const sheet = commerceTable_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS, true);
-    applyCommerceWrites_(book, [setCells_(sheet, redeemed.row, 9, ['Redeemed', redeemed.redeemedAt])]);
+    applyCommerceWrites_(book, [setCells_(sheet, redeemed.row, 9, ['Redeemed', new Date(redeemed.redeemedAt)])]);
     return { ...publicSpin_(redeemed), status: 'Redeemed' };
   });
 }
@@ -116,7 +116,9 @@ function redeemWheelPrize(request) {
 function writeWheel_(book, wheel, previousSlices) {
   const setup = commerceTable_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS, true);
   const slices = commerceTable_(book, 'Wheel Slices', WHEEL_SLICE_HEADERS, true);
-  const writes = [setCells_(setup, 2, 0, [wheel.round, wheel.roundStartedAt, wheel.active ? 'On' : 'Off', wheel.validDays, wheel.updatedAt])];
+  const writes = [setCells_(setup, 2, 0, [
+    wheel.round, new Date(wheel.roundStartedAt), wheel.active ? 'On' : 'Off', wheel.validDays, new Date(wheel.updatedAt)
+  ])];
   wheel.slices.forEach((slice, index) => {
     writes.push(setCells_(slices, index + 2, 0, [
       slice.id, slice.label, slice.win ? 'Prize' : 'No prize', slice.chance, slice.stock === null ? '' : slice.stock

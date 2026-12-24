@@ -17,7 +17,7 @@
   const state = {
     catalog: [], categories: [], orders: [], draft: new Map(),
     page: 1, loaded: false, loading: false, saving: false,
-    requestId: null, photoItem: null, activeOrder: null, exchangeRate: null
+    requestId: null, activeOrder: null, exchangeRate: null
   };
 
   const search = byId('search');
@@ -44,18 +44,16 @@
   const newItemCategory = byId('new-item-category');
   const newItemPrice = byId('new-item-price');
   const newItemPhoto = byId('new-item-photo');
-  const priceDialog = byId('item-price-modal');
-  const priceModal = bootstrap.Modal.getOrCreateInstance(priceDialog);
+  const itemEditDialog = byId('edit-item-modal');
+  const itemEditModal = bootstrap.Modal.getOrCreateInstance(itemEditDialog);
+  const itemEditForm = byId('edit-item-form');
   const itemPriceInput = byId('edit-item-price');
-  const savePriceButton = byId('save-item-price');
-  let priceEdit;
+  const saveItemEditButton = byId('save-item-edit');
+  let itemEdit;
   let itemRequestId;
-  const photoForm = byId('photo-form');
   const photoUpload = byId('photo-upload');
   const photoRemove = byId('photo-remove');
-  const savePhotoButton = byId('save-photo');
   let photoRequestId;
-  const photoDialog = byId('photo-modal');
   const orderDialog = byId('order-modal');
   const editOrderButton = byId('edit-order');
   const editOrderForm = byId('edit-order-form');
@@ -71,7 +69,6 @@
   const confirmOrderButton = byId('confirm-order-action');
   const backToOrderButton = byId('back-to-order');
   const addOrderPoints = byId('add-order-points');
-  const photoModal = bootstrap.Modal.getOrCreateInstance(photoDialog);
   const orderModal = bootstrap.Modal.getOrCreateInstance(orderDialog);
   const salePointsDialog = byId('sale-points-modal');
   const salePointsModal = bootstrap.Modal.getOrCreateInstance(salePointsDialog);
@@ -189,26 +186,10 @@
   function makeItemCard(item) {
     const card = byId('item-template').content.firstElementChild.cloneNode(true);
     const photo = card.querySelector('.item-photo');
-    const editPhoto = card.querySelector('.photo-edit');
-    editPhoto.dataset.itemId = item.id;
-    editPhoto.setAttribute('aria-label', `Edit photo for ${item.name}, item ${item.id}`);
-    editPhoto.title = hasPhoto(item.imageUrl) ? 'Edit item photo' : 'Upload item photo';
-    editPhoto.addEventListener('click', () => {
-      state.photoItem = item;
-      byId('photo-item').textContent = item.name;
-      byId('photo-item-meta').textContent = `${item.categoryName} · #${item.id}`;
-      // The card has already loaded the current photo: show it in the dialog header.
-      const current = card.querySelector('.product-photo');
-      const currentPhoto = byId('photo-current');
-      currentPhoto.hidden = !hasPhoto(item.imageUrl) || current.hidden || !current.src;
-      if (!currentPhoto.hidden) currentPhoto.src = current.src;
-      photoForm.reset();
-      showChosenPhoto();
-      photoRequestId = undefined;
-      byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
-      message('photo-error');
-      photoModal.show(editPhoto);
-    });
+    const edit = card.querySelector('.item-edit');
+    edit.dataset.itemId = item.id;
+    edit.setAttribute('aria-label', `Edit ${item.name}, item ${item.id}`);
+    edit.addEventListener('click', () => openItemEdit(item, card.querySelector('.product-photo'), edit));
     if (hasPhoto(item.imageUrl)) {
       photo.dataset.photoReference = item.imageUrl;
       photoObserver.observe(photo);
@@ -217,18 +198,6 @@
     card.querySelector('.item-name').textContent = item.name;
     card.querySelector('.item-code').textContent = `#${item.id}`;
     barrakCatalog.showPrice(card, item, state.exchangeRate);
-    const editPrice = card.querySelector('.item-price-edit');
-    editPrice.dataset.itemId = item.id;
-    editPrice.setAttribute('aria-label', `Edit price for ${item.name}`);
-    editPrice.addEventListener('click', () => {
-      if (state.loading || state.saving) return;
-      const expected = BARRAK.hasPrice(item) ? item.price : null;
-      priceEdit = { id: item.id, name: item.name, expected };
-      byId('priced-item-name').textContent = item.name;
-      itemPriceInput.value = expected === null ? '' : expected.toFixed(2);
-      message('item-price-error');
-      priceModal.show(editPrice);
-    });
     const add = card.querySelector('.item-add');
     add.dataset.itemId = item.id;
     const quantity = state.draft.get(item.id)?.quantity;
@@ -844,27 +813,24 @@
     addItemModal.hide();
   }
 
-  async function saveItemPrice(event) {
-    event.preventDefault();
-    if (!priceEdit || savePriceButton.disabled) return;
-    const { id, name, expected } = priceEdit;
-    const value = itemPriceInput.valueAsNumber;
-    savePriceButton.disabled = itemPriceInput.disabled = true;
-    message('item-price-error');
-    let saved;
-    try {
-      saved = await data.saveItemPrice(id, value, expected);
-    } catch (error) {
-      message('item-price-error', errorText(error));
-    } finally {
-      savePriceButton.disabled = itemPriceInput.disabled = false;
-    }
-    if (!saved) return;
-    Object.assign(state.catalog.find(item => item.id === id), saved);
-    renderCatalog(id);
-    renderDraft();
-    message('item-added', `${name} price saved.`);
-    priceModal.hide();
+  function openItemEdit(item, preview, trigger) {
+    if (state.loading || state.saving) return;
+    const expected = BARRAK.hasPrice(item) ? item.price : null;
+    itemEdit = { id: item.id, name: item.name, expected };
+    itemEditForm.reset();
+    itemPriceInput.required = expected !== null;
+    itemPriceInput.value = expected === null ? '' : expected.toFixed(2);
+    byId('photo-item').textContent = item.name;
+    byId('photo-item-meta').textContent = `${item.categoryName} · #${item.id}`;
+    const currentPhoto = byId('photo-current');
+    currentPhoto.hidden = preview.hidden || !preview.src;
+    if (currentPhoto.hidden) currentPhoto.removeAttribute('src');
+    else currentPhoto.src = preview.src;
+    byId('photo-remove-option').hidden = !hasPhoto(item.imageUrl);
+    photoRequestId = undefined;
+    showChosenPhoto();
+    message('edit-item-error');
+    itemEditModal.show(trigger);
   }
 
   async function saveDraft() {
@@ -1363,17 +1329,9 @@
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
   addItemButton.addEventListener('click', openAddItem);
   addItemForm.addEventListener('submit', addItem);
-  byId('item-price-form').addEventListener('submit', saveItemPrice);
-  priceDialog.addEventListener('shown.bs.modal', () => {
+  itemEditDialog.addEventListener('shown.bs.modal', () => {
     itemPriceInput.focus();
     itemPriceInput.select();
-  });
-  priceDialog.addEventListener('hide.bs.modal', event => {
-    if (savePriceButton.disabled) event.preventDefault();
-  });
-  priceDialog.addEventListener('hidden.bs.modal', () => {
-    grid.querySelector(`.item-price-edit[data-item-id="${CSS.escape(priceEdit.id)}"]`)?.focus();
-    priceEdit = undefined;
   });
   addItemForm.addEventListener('input', () => { itemRequestId = undefined; });
   addItemDialog.addEventListener('shown.bs.modal', () => newItemName.focus());
@@ -1382,12 +1340,14 @@
   });
   addItemDialog.addEventListener('hidden.bs.modal', () => addItemButton.focus());
 
-  photoDialog.addEventListener('shown.bs.modal', () => photoUpload.focus());
-  photoDialog.addEventListener('hide.bs.modal', event => {
-    if (savePhotoButton.disabled) event.preventDefault();
+  itemEditDialog.addEventListener('hide.bs.modal', event => {
+    if (saveItemEditButton.disabled) event.preventDefault();
   });
-  photoDialog.addEventListener('hidden.bs.modal', () => {
-    grid.querySelector(`[data-item-id="${CSS.escape(state.photoItem.id)}"]`)?.focus();
+  itemEditDialog.addEventListener('hidden.bs.modal', () => {
+    itemEditForm.reset();
+    showChosenPhoto();
+    if (itemEdit) grid.querySelector(`.item-edit[data-item-id="${CSS.escape(itemEdit.id)}"]`)?.focus();
+    itemEdit = undefined;
   });
   orderDialog.addEventListener('hidden.bs.modal', () => {
     const trigger = byId('orders-rows').querySelector(`[data-order-id="${CSS.escape(state.activeOrder.id)}"]`);
@@ -1425,7 +1385,7 @@
   photoUpload.addEventListener('change', () => {
     const file = photoUpload.files[0];
     const problem = file ? photoProblem(file) : '';
-    message('photo-error', problem);
+    message('edit-item-error', problem);
     if (problem) photoUpload.value = '';
     if (photoUpload.files.length) photoRemove.checked = false;
     photoRequestId = undefined;
@@ -1434,12 +1394,12 @@
   photoRemove.addEventListener('change', () => {
     if (photoRemove.checked) photoUpload.value = '';
     photoRequestId = undefined;
-    message('photo-error');
+    message('edit-item-error');
     showChosenPhoto();
   });
   for (const type of ['dragenter', 'dragover']) {
     photoDrop.addEventListener(type, event => {
-      if (!event.dataTransfer?.types.includes('Files') || savePhotoButton.disabled) return;
+      if (!event.dataTransfer?.types.includes('Files') || saveItemEditButton.disabled) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
       photoDrop.classList.add('is-dragging');
@@ -1452,46 +1412,56 @@
     event.preventDefault();
     photoDrop.classList.remove('is-dragging');
     const file = event.dataTransfer?.files[0];
-    if (!file || savePhotoButton.disabled) return;
+    if (!file || saveItemEditButton.disabled) return;
     const files = new DataTransfer();
     files.items.add(file);
     photoUpload.files = files.files;
     photoUpload.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  photoDialog.addEventListener('hidden.bs.modal', () => {
-    photoForm.reset();
-    showChosenPhoto();
-  });
-  photoForm.addEventListener('submit', async event => {
+  itemEditForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (savePhotoButton.disabled) return;
+    if (!itemEdit || saveItemEditButton.disabled) return;
+    const { id, name, expected } = itemEdit;
+    const price = itemPriceInput.value === '' ? null : itemPriceInput.valueAsNumber;
     const file = photoUpload.files[0];
-    if (!file && !photoRemove.checked) {
-      message('photo-error', 'Choose a photo file.');
-      photoUpload.focus();
+    const changePhoto = Boolean(file) || photoRemove.checked;
+    if (price === expected && !changePhoto) {
+      itemEditModal.hide();
       return;
     }
-    const item = state.photoItem;
-    photoRequestId ??= crypto.randomUUID();
-    const controls = [photoUpload, photoRemove, savePhotoButton];
+    const controls = [itemPriceInput, photoUpload, photoRemove, saveItemEditButton];
     controls.forEach(control => { control.disabled = true; });
-    savePhotoButton.textContent = 'Saving…';
-    message('photo-error');
-    let saved;
+    saveItemEditButton.textContent = 'Saving…';
+    message('edit-item-error');
+    let priceSaved = false;
+    let errorMessage = '';
     try {
-      saved = await data.savePhoto(item.id, photoRequestId, file);
+      if (price !== expected) {
+        const saved = await data.saveItemPrice(id, price, expected);
+        Object.assign(state.catalog.find(item => item.id === id), saved);
+        itemEdit.expected = saved.price;
+        itemPriceInput.required = true;
+        priceSaved = true;
+      }
+      if (changePhoto) {
+        photoRequestId ??= crypto.randomUUID();
+        const imageUrl = await data.savePhoto(id, photoRequestId, file);
+        state.catalog.find(item => item.id === id).imageUrl = imageUrl;
+      }
     } catch (error) {
-      message('photo-error', errorText(error));
+      errorMessage = priceSaved ? `Price saved. ${errorText(error)}` : errorText(error);
     } finally {
       controls.forEach(control => { control.disabled = false; });
-      savePhotoButton.textContent = 'Save photo';
+      saveItemEditButton.textContent = 'Save changes';
     }
-    if (saved === undefined) return;
-    const current = state.catalog.find(entry => entry.id === item.id);
-    if (current) current.imageUrl = saved;
-    photoModal.hide();
-    renderCatalog();
-    announce(saved ? 'Item photo saved.' : 'Item photo removed.');
+    if (priceSaved || !errorMessage) renderCatalog(id);
+    if (priceSaved) renderDraft();
+    if (errorMessage) {
+      message('edit-item-error', errorMessage);
+      return;
+    }
+    message('item-added', `Changes saved for ${name}.`);
+    itemEditModal.hide();
   });
 
   async function applyOrderAction(action, queuedOrder) {

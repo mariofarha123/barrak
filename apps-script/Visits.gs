@@ -82,7 +82,7 @@ function recordCustomerVisit(token, code) {
     const recorded = !events.some(event => event.id === id);
     if (recorded) {
       const sheet = commerceTable_(book, 'Shop Visits', VISIT_HEADERS, true);
-      applyCommerceWrites_(book, [appendCells_(sheet, [id, phone, 'visit', day, now.toISOString(), '', 0])]);
+      applyCommerceWrites_(book, [appendCells_(sheet, [id, phone, 'visit', day, now, '', 0])]);
       events.push({ type: 'visit' });
     }
     return { ...BARRAK.visitProgress(events, program), recorded };
@@ -97,7 +97,7 @@ function redeemVisitGift(request) {
     const gift = BARRAK.visitGift(events, readVisitProgram_(book), request);
     if (!events.some(event => event.id === gift.id)) {
       const sheet = commerceTable_(book, 'Shop Visits', VISIT_HEADERS, true);
-      applyCommerceWrites_(book, [appendCells_(sheet, [gift.id, gift.phone, gift.type, '', gift.recordedAt, gift.gift, gift.visitsUsed])]);
+      applyCommerceWrites_(book, [appendCells_(sheet, [gift.id, gift.phone, gift.type, '', new Date(gift.recordedAt), gift.gift, gift.visitsUsed])]);
     }
     return gift;
   });

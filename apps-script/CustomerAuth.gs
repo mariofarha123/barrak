@@ -38,7 +38,7 @@ function verifyCustomerCode(challenge, code) {
     const book = openBook_();
     const existing = findCustomer_(book, phone);
     const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
-    const values = [phone, firstName, lastName, new Date().toISOString()];
+    const values = [phone, firstName, lastName, new Date()];
     applyCommerceWrites_(book, [existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values)]);
   });
   const token = `${Utilities.getUuid()}${Utilities.getUuid()}`;

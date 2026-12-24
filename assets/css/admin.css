@@ -108,7 +108,7 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .item-card { overflow: hidden; }
 .item-photo-add { position: absolute; inset: 0; border: 0; background: transparent; }
 .item-photo-add:enabled:hover { background: rgb(45 37 34 / .045); }
-.photo-edit {
+.item-edit {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -127,8 +127,6 @@ body:has(> #staff-sign-in:not([hidden])) { background: var(--brand-sage-dark); }
 .item-info { display: flex; flex: 1; flex-direction: column; gap: 5px; min-width: 0; padding: 10px; }
 .item-meta { display: flex; flex-wrap: wrap; gap: 4px 7px; margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }
 .item-name { overflow-wrap: anywhere; }
-.item-price-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
-.item-price-edit { flex-shrink: 0; }
 .item-add { min-height: 40px; margin-top: auto; }
 
 @supports (grid-template-rows: subgrid) {
