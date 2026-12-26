@@ -49,22 +49,6 @@
         <h1 class="sign-in-title" id="sign-in-title">Sign in</h1>
         <p class="sign-in-intro" id="sign-in-intro">Use your phone number to find your orders and rewards.</p>
         <form id="sign-in-form" novalidate>
-          <fieldset id="sign-in-profile" hidden disabled>
-            <legend class="visually-hidden">Create your account</legend>
-            <p class="sign-in-help" id="registration-phone"></p>
-            <div class="sign-in-names">
-              <div>
-                <label class="form-label" for="first-name">First name <span class="required-mark" aria-hidden="true">*</span></label>
-                <input class="form-control" id="first-name" type="text" autocomplete="given-name" autocapitalize="words" maxlength="60" aria-describedby="first-name-error" required>
-                <p class="field-error" id="first-name-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
-              </div>
-              <div>
-                <label class="form-label" for="last-name">Last name <span class="required-mark" aria-hidden="true">*</span></label>
-                <input class="form-control" id="last-name" type="text" autocomplete="family-name" autocapitalize="words" maxlength="60" aria-describedby="last-name-error" required>
-                <p class="field-error" id="last-name-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
-              </div>
-            </div>
-          </fieldset>
           <fieldset id="sign-in-details">
             <legend class="visually-hidden">Your phone number</legend>
             <div class="sign-in-phone" id="sign-in-phone">
@@ -79,15 +63,39 @@
             </div>
             <p class="sign-in-help" id="phone-help">Use the number you give at the counter.</p>
           </fieldset>
-          <div id="sign-in-verification" hidden>
-            <p class="sign-in-sent" id="verification-sent"></p>
-            <label class="form-label" for="verification-code">SMS code <span class="required-mark" aria-hidden="true">*</span></label>
-            <input class="form-control sign-in-code" id="verification-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-describedby="verification-code-error" disabled>
-            <p class="field-error" id="verification-code-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
+          <fieldset class="sign-in-auth-fields" id="sign-in-profile" hidden disabled>
+            <legend class="visually-hidden">Your name</legend>
+            <div class="sign-in-names">
+              <div>
+                <label class="form-label" for="first-name">First name <span class="required-mark" aria-hidden="true">*</span></label>
+                <input class="form-control" id="first-name" type="text" autocomplete="given-name" autocapitalize="words" maxlength="60" aria-describedby="first-name-error" required>
+                <p class="field-error" id="first-name-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
+              </div>
+              <div>
+                <label class="form-label" for="last-name">Last name <span class="required-mark" aria-hidden="true">*</span></label>
+                <input class="form-control" id="last-name" type="text" autocomplete="family-name" autocapitalize="words" maxlength="60" aria-describedby="last-name-error" required>
+                <p class="field-error" id="last-name-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
+              </div>
+            </div>
+          </fieldset>
+          <div class="sign-in-auth-fields" id="sign-in-setup" hidden>
+            <label class="form-label" for="setup-code">Cashier code <span class="required-mark" aria-hidden="true">*</span></label>
+            <input class="form-control" id="setup-code" type="text" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="10" aria-describedby="setup-code-error" required disabled>
+            <p class="field-error" id="setup-code-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
+          </div>
+          <div class="sign-in-auth-fields" id="sign-in-password-field" hidden>
+            <label class="form-label" for="customer-password">Password <span class="required-mark" aria-hidden="true">*</span></label>
+            <input class="form-control" id="customer-password" type="password" autocomplete="current-password" maxlength="256" aria-describedby="customer-password-error customer-password-help" required disabled>
+            <p class="field-error" id="customer-password-error" hidden><i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i><span></span></p>
+            <p class="sign-in-help" id="customer-password-help" hidden>Use 15 or more characters.</p>
           </div>
           <p class="sign-in-alert" id="sign-in-error" role="alert" hidden></p>
           <button class="btn btn-brand w-100 sign-in-submit" id="submit-sign-in" type="submit" disabled>Sign in</button>
-          <button class="btn btn-link sign-in-change" id="change-phone" type="button" hidden>Use a different number</button>
+          <div class="sign-in-actions">
+            <button class="btn btn-link sign-in-change" id="create-account" type="button" hidden>Create account</button>
+            <button class="btn btn-link sign-in-change" id="reset-password" type="button" hidden>Forgot password?</button>
+            <button class="btn btn-link sign-in-change" id="back-to-sign-in" type="button" hidden>Back to sign in</button>
+          </div>
         </form>
       </section>
     </div>

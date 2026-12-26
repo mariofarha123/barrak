@@ -104,8 +104,7 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   font: 700 clamp(28px, 4.6vh, 40px)/1.1 var(--font-display);
   letter-spacing: -.5px;
 }
-.sign-in-intro, .sign-in-sent { margin: 0 0 calc(var(--space) * 1.1); color: var(--on-green-muted); font-size: 15px; line-height: 1.5; }
-.sign-in-sent { color: #fffefa; }
+.sign-in-intro { margin: 0 0 calc(var(--space) * 1.1); color: var(--on-green-muted); font-size: 15px; line-height: 1.5; }
 #sign-in-form { text-align: start; }
 .required-mark { color: var(--brand-red); font-weight: 700; }
 .sign-in-names {
@@ -144,14 +143,8 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
 .sign-in-phone .form-control, .sign-in-phone .form-control:focus { border-left-color: var(--line); }
 .sign-in-card .form-control[aria-invalid="true"] { border-color: #ffb4ad; box-shadow: 0 0 0 2px #ffb4ad, inset 0 0 0 100px #fffefa; }
 .sign-in-card .field-error { color: #ffd2cd; }
-.sign-in-card #sign-in-verification { text-align: center; }
-.sign-in-card .sign-in-code {
-  padding-inline-start: calc(12px + .45em);
-  font-size: 24px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: .45em;
-  text-align: center;
-}
+.sign-in-auth-fields { margin-top: var(--space); text-align: start; }
+.sign-in-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .field-error {
   display: flex;
   align-items: flex-start;
@@ -162,7 +155,6 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   line-height: 1.4;
   text-align: start;
 }
-#sign-in-verification .field-error { justify-content: center; }
 /* Icons beside text that may wrap: one line tall, so the icon centres on the first line. */
 .field-error .bi { flex: none; height: 1.4em; }
 .sign-in-help { margin: 6px 0 0; color: var(--on-green-muted); font-size: 13px; line-height: 1.45; text-align: start; }
@@ -177,7 +169,7 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
   text-align: center;
 }
 .sign-in-submit { min-height: 50px; margin-top: var(--space); font-size: var(--size-copy); font-weight: 700; }
-.sign-in-change { display: block; min-height: 40px; margin: 6px auto 0; padding: 4px 8px; color: #fffefa; font-size: var(--size-small); font-weight: 700; }
+.sign-in-change { min-height: 40px; margin-top: 6px; padding: 4px 8px; color: #fffefa; font-size: var(--size-small); font-weight: 700; }
 .sign-in-change:hover { color: #fffefa; }
 
 /* Shorter screens drop the extras first, so the form always fits. */
@@ -194,8 +186,7 @@ body.shop-page:has(> #sign-in-content:not([hidden])) { background: var(--brand-s
    then the form from top to bottom. Nothing moves, so nothing shifts into place. */
 .sign-in-shell.is-loading .sign-in-stack { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .sign-in-shell:not(.is-loading) :is(.sign-in-brand, .sign-in-visit, .sign-in-title, .sign-in-intro, .sign-in-names, .sign-in-phone, .sign-in-help, .sign-in-submit),
-  #sign-in-verification {
+  .sign-in-shell:not(.is-loading) :is(.sign-in-brand, .sign-in-visit, .sign-in-title, .sign-in-intro, .sign-in-phone, .sign-in-help, .sign-in-auth-fields, .sign-in-submit) {
     animation: sign-in-fade .6s ease-out var(--reveal-delay, 0s) backwards;
   }
   .sign-in-visit, .sign-in-title { --reveal-delay: .15s; }

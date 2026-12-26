@@ -14,12 +14,11 @@
   <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
 <body data-page="catalog">
-  <main class="staff-sign-in" id="staff-sign-in" tabindex="-1">
+  <main class="staff-sign-in" id="staff-sign-in" tabindex="-1" hidden>
     <div class="staff-sign-in-card">
       <span class="brand-mark staff-sign-in-mark"><img src="../assets/images/barrak-logo.jpg" alt="Barrak Pastry &amp; Coffee Shop"></span>
       <h1 class="section-title" id="staff-sign-in-title">Admin sign-in</h1>
-      <p class="text-small text-muted-brand mb-0" id="staff-sign-in-intro">Open the admin through the Barrak server to sign in.</p>
-      <a class="btn btn-brand" id="staff-local-server" href="http://127.0.0.1:3000/admin/" hidden>Open local admin</a>
+      <p class="text-small text-muted-brand mb-0" id="staff-sign-in-intro">Enter your username and password to open the dashboard.</p>
       <form id="staff-sign-in-form" hidden>
         <label class="form-label" for="staff-username">Username</label>
         <input class="form-control" id="staff-username" name="username" autocomplete="username" value="admin" maxlength="64" required>
@@ -252,6 +251,14 @@
                 <p class="text-small text-muted-brand mb-0" id="customer-pending" hidden></p>
               </div>
             </div>
+            <section class="mt-3" id="customer-setup" aria-label="Customer sign-in" hidden>
+              <button class="btn btn-soft" id="open-customer-setup" type="button" aria-controls="customer-setup-confirm" aria-expanded="false">Set up customer sign-in</button>
+              <div class="redemption-confirm" id="customer-setup-confirm" hidden>
+                <p class="text-small mb-2" id="customer-setup-instruction"></p>
+                <button class="btn btn-brand" id="issue-customer-setup" type="button">Confirm and issue code</button>
+              </div>
+              <p class="text-small order-message" id="customer-setup-feedback" role="status" hidden></p>
+            </section>
             <div class="customer-stamps" id="customer-stamps" hidden>
               <div class="customer-section-head">
                 <p class="text-small text-muted-brand mb-0">Stamp card</p>

@@ -61,8 +61,7 @@ createServer({ headersTimeout: 10000, requestTimeout: 30000 }, async (request, r
         response.setHeader('X-Frame-Options', 'DENY');
         response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
         const liveApi = api.live ? ' data-barrak-api="/api/barrak"' : '';
-        const staffApi = path === '/admin/index.html' ? ' data-barrak-staff-api="/api/barrak"' : '';
-        content = content.toString('utf8').replace(/<body\b/, `<body${liveApi}${staffApi}`);
+        content = content.toString('utf8').replace(/<body\b/, `<body${liveApi}`);
       }
       response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' }).end(content);
       return;

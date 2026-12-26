@@ -1,21 +1,25 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createStaffAuth } from './staff-auth.mjs';
+import { createCustomerVerifier, customerPassword, customerPasswordMatches } from './customer-auth.mjs';
 
 const customerSessionMethods = new Set([
   'getCustomerSession', 'endCustomerSession', 'getCustomerDashboard',
   'getCustomerActivity', 'placeCustomerOrder', 'getCustomerItemPhoto', 'getCustomerVisits', 'recordCustomerVisit',
   'getCustomerWheel', 'spinWheel'
 ]);
-const customerMethods = new Set(['sendCustomerCode', 'verifyCustomerCode', 'completeCustomerRegistration', ...customerSessionMethods]);
+const customerAuthMethods = new Set(['signInCustomer', 'activateCustomerAccount']);
+const customerMethods = new Set([...customerAuthMethods, ...customerSessionMethods]);
+const phonePattern = /^\+[1-9]\d{6,14}$/;
+const activationCodePattern = /^[A-F0-9]{10}$/;
 const staffMethods = new Set([
   'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPrice', 'saveItemPhoto', 'saveCatalogItem', 'deleteCatalogItem', 'getItemPhoto', 'lookupCustomer',
   'saveCatalogCategory', 'deleteCatalogCategory',
   'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
   'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift',
-  'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize'
+  'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize', 'issueCustomerSetup'
 ]);
 const maxBody = 2300000;
 const maxStandardBody = 65536;
@@ -68,9 +72,10 @@ export async function createWebsiteApi(env, { host = '127.0.0.1', port = 3000 } 
   const secure = local ? '' : '; Secure';
   const requestLimit = minuteLimit(600);
   const staffLoginLimit = minuteLimit(8);
-  const smsLimit = minuteLimit(6);
-  const globalSmsLimit = minuteLimit(30);
-  const verificationLimit = minuteLimit(30);
+  const customerAuthLimit = minuteLimit(20);
+  const phoneAuthLimit = minuteLimit(6);
+  const setupLimit = minuteLimit(30);
+  let activeCustomerAuth = 0;
 
   function clientAddress(request) {
     const peer = normalizedIp(request.socket.remoteAddress);
@@ -96,6 +101,62 @@ export async function createWebsiteApi(env, { host = '127.0.0.1', port = 3000 } 
   function busy(response, error) {
     response.setHeader('Retry-After', '60');
     return reply(response, 429, { error });
+  }
+
+  function setupDigest(phone, code) {
+    return createHmac('sha256', key).update(`customer-setup:${phone}:${code}`).digest('hex');
+  }
+
+  async function callAppsScript(method, args, staff = false, timeout = 25000) {
+    const signal = AbortSignal.timeout(timeout);
+    let upstream = await fetch(endpoint, {
+      method: 'POST', redirect: 'manual', signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method, args, key, staff })
+    });
+    if (upstream.status === 302 || upstream.status === 303) {
+      const location = new URL(upstream.headers.get('location'));
+      if (location.origin !== 'https://script.googleusercontent.com') throw new Error('Unrecognized response.');
+      await upstream.body?.cancel();
+      upstream = await fetch(location, { redirect: 'error', signal });
+    }
+    if (!upstream.ok) throw new Error('Backend unavailable.');
+    const body = await upstream.json();
+    if (!body || (!Object.hasOwn(body, 'result') && !Object.hasOwn(body, 'error'))) throw new Error('Unexpected response.');
+    return body;
+  }
+
+  async function authenticateCustomer(method, details, response) {
+    const activating = method === 'activateCustomerAccount';
+    const { phone, firstName, lastName, mode } = details ?? {};
+    const password = customerPassword(details?.password, activating);
+    const code = typeof details?.code === 'string' ? details.code.trim().toUpperCase() : '';
+    if (typeof phone !== 'string' || !phonePattern.test(phone)) {
+      return reply(response, 400, { error: 'Enter a phone number with its country code.' });
+    }
+    if (!password) return reply(response, 400, { error: activating ? 'Choose a password with 15 to 128 characters.' : 'Enter your password.' });
+    let body;
+    if (activating) {
+      if (!['create', 'reset'].includes(mode) || !activationCodePattern.test(code)) {
+        return reply(response, 400, { error: 'Enter the 10-character code from the cashier.' });
+      }
+      const verifier = await createCustomerVerifier(password);
+      body = await callAppsScript(method, [{ phone, firstName, lastName, mode, verifier, proof: setupDigest(phone, code) }]);
+    } else {
+      const account = await callAppsScript('getCustomerVerifier', [phone], false, 12000);
+      if (account.error) throw new Error('Customer authentication unavailable.');
+      if (!await customerPasswordMatches(password, account.result)) {
+        return reply(response, 400, { error: 'The phone number or password is incorrect.' });
+      }
+      body = await callAppsScript('openCustomerSession', [phone, account.result], false, 12000);
+    }
+    if (body.error) return reply(response, 400, { error: body.error });
+    const { token, profile } = body.result ?? {};
+    if (typeof token !== 'string' || !/^[a-f0-9-]{72}$/i.test(token) || profile?.phone !== phone) {
+      throw new Error('Unexpected session.');
+    }
+    response.setHeader('Set-Cookie', customerCookie(token, 21600));
+    return reply(response, 200, { result: { id: digest(token).toString('hex'), profile } });
   }
 
   async function handle(request, response) {
@@ -172,44 +233,33 @@ export async function createWebsiteApi(env, { host = '127.0.0.1', port = 3000 } 
       args[0] = customerToken;
       if (method === 'endCustomerSession') response.setHeader('Set-Cookie', customerCookie('', 0));
     }
-    if (method === 'sendCustomerCode') {
-      if (!smsLimit(address, now) || !globalSmsLimit('sms', now)) {
-        return busy(response, 'SMS sign-in is busy. Try again in a minute.');
-      }
-    }
-    if ((method === 'verifyCustomerCode' || method === 'completeCustomerRegistration') && !verificationLimit(address, now)) {
-      return busy(response, 'Too many sign-in attempts. Try again in a minute.');
-    }
-
     try {
-      const signal = AbortSignal.timeout(25000);
-      let upstream = await fetch(endpoint, {
-        method: 'POST', redirect: 'manual', signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ method, args, key, staff })
-      });
-      if (upstream.status === 302 || upstream.status === 303) {
-        const location = new URL(upstream.headers.get('location'));
-        if (location.origin !== 'https://script.googleusercontent.com') throw new Error('Unrecognized response.');
-        await upstream.body?.cancel();
-        upstream = await fetch(location, { redirect: 'error', signal });
-      }
-      if (!upstream.ok) throw new Error('Backend unavailable.');
-      const body = await upstream.json();
-      if (!body || (!Object.hasOwn(body, 'result') && !Object.hasOwn(body, 'error'))) throw new Error('Unexpected response.');
-      if (method === 'verifyCustomerCode' && body.result?.registration) {
-        const { registration, phone } = body.result;
-        if (typeof registration !== 'string' || !/^[a-f0-9-]{36}$/i.test(registration) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
-          throw new Error('Unexpected registration.');
+      if (customerAuthMethods.has(method)) {
+        const phone = args[0]?.phone;
+        if (activeCustomerAuth >= 4 || !customerAuthLimit(address, now) ||
+            (typeof phone === 'string' && phonePattern.test(phone) && !phoneAuthLimit(phone, now))) {
+          return busy(response, 'Too many sign-in attempts. Try again in a minute.');
         }
-        return reply(response, 200, { result: { registration, phone } });
+        activeCustomerAuth += 1;
+        try {
+          return await authenticateCustomer(method, args[0], response);
+        } finally {
+          activeCustomerAuth -= 1;
+        }
       }
-      if ((method === 'verifyCustomerCode' || method === 'completeCustomerRegistration') && body.result) {
-        const { token, profile } = body.result;
-        if (typeof token !== 'string' || !/^[a-f0-9-]{72}$/i.test(token) || !profile) throw new Error('Unexpected session.');
-        response.setHeader('Set-Cookie', customerCookie(token, 21600));
-        return reply(response, 200, { result: { id: digest(token).toString('hex'), profile } });
+      if (method === 'issueCustomerSetup') {
+        const [phone, mode] = args;
+        if (typeof phone !== 'string' || !phonePattern.test(phone) || !['create', 'reset'].includes(mode)) {
+          return reply(response, 400, { error: 'Look up the customer by phone number first.' });
+        }
+        if (!setupLimit(address, now)) return busy(response, 'Wait a minute before issuing another code.');
+        const code = randomBytes(5).toString('hex').toUpperCase();
+        const body = await callAppsScript(method, [phone, mode, setupDigest(phone, code)], true);
+        if (body.error) return reply(response, 400, { error: body.error });
+        if (!Number.isFinite(body.result?.expiresAt)) throw new Error('Unexpected setup response.');
+        return reply(response, 200, { result: { code, expiresAt: body.result.expiresAt } });
       }
+      const body = await callAppsScript(method, args, staff);
       if (customerSessionMethods.has(method) && body.error === 'Your session expired. Sign in again.') {
         response.setHeader('Set-Cookie', customerCookie('', 0));
         if (method === 'getCustomerSession') return reply(response, 200, { result: null });

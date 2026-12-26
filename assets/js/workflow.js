@@ -6,7 +6,7 @@ const BARRAK = (() => {
   const maxStamps = 20;
   // Until staff save their own stamp card, customers see this many empty stamps.
   const defaultStamps = 7;
-  const noAccountMessage = 'No account for this number. The customer needs to sign up on the Barrak website with this phone number first.';
+  const noAccountMessage = 'No account for this number. Help the customer set up their account, then credit the saved sale.';
 
   function phoneText(value) {
     return String(value ?? '').trim().normalize('NFKC')

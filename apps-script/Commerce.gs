@@ -290,7 +290,7 @@ function findCustomer_(book, phone) {
   return { row: index + 2, profile: { phone, firstName: text_(firstName), lastName: text_(lastName), verified: Boolean(verified) } };
 }
 
-// A customer account is a phone number that finished SMS sign-in on the website.
+// A customer account has finished setup for its phone number.
 // Older counter sales could leave a phone-only row without a sign-in; it is not an account.
 function customerAccount_(book, phone) {
   const customer = findCustomer_(book, phone);

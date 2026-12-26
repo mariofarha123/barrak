@@ -24,7 +24,7 @@ function getVisitDashboard() {
     const program = readVisitProgram_(book);
     const events = readVisitEvents_(book);
     const people = commerceRows_(commerceTable_(book, 'Customers', CUSTOMER_HEADERS, false), CUSTOMER_HEADERS);
-    // Only customer accounts (finished SMS sign-in) can collect stamps.
+    // Only activated customer accounts can collect stamps.
     const profiles = people.filter(row => row[0] && row[3]).map(row => ({
       phone: text_(row[0]), firstName: text_(row[1]), lastName: text_(row[2])
     }));

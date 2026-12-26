@@ -10,9 +10,11 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
-On a fresh local server, sign in with username `admin` and temporary password `barrak123`. Choose a new password of at least 8 characters to open the dashboard. Use **Change password** in the admin header to update it later. Changing the password ends the other admin sessions. Open the admin through the Node.js server for sign-in.
+In the browser preview, the admin opens without a sign-in, both locally and on static hosting such as GitHub Pages. When the server is connected to Google Sheets, the admin asks for username `admin` and its password. Use **Change password** in the admin header to update it. Changing the password ends the other admin sessions.
 
-The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). Customer sign-in and cashier phone entry resolve the number to the same international format. On the live site, customers enter their phone number and verify an SMS code. New customers then enter their first and last name once. Returning customers use their saved name and points. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
+The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). The storefront and cashier dashboard save phone numbers in the same international format. On the connected website, customers sign in with their phone number and password. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
+
+In **Customers**, look up the phone number and choose **Set up customer sign-in**. Confirm the number with the customer in person before issuing the code. The customer chooses **Create account** on their phone and enters the same number, their name, the code and a password of at least 15 characters. Codes work once and expire after 15 minutes. For an existing account, choose **Reset customer password** and have the customer select **Forgot password?**. A password reset ends old sign-ins and keeps the saved name, points and order history.
 
 ## Order and loyalty flow
 
@@ -40,7 +42,7 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 
 1. Open the original workbook in Drive and choose **File → Save as Google Sheets**. Keep the `Merged Items` and `Categories` names and headers. Keep the workbook private. [Google’s workbook conversion instructions](https://support.google.com/docs/answer/9331167)
 2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and upload the generated files from `dist/apps-script/`. Include the manifest and enable the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
-3. Set the script properties below under **Project Settings → Script Properties**. Configure Twilio Verify with six-digit SMS codes, Fraud Guard, and delivery to the countries you serve. Test delivery to a real Lebanese phone before rollout. [Twilio Verify SMS](https://www.twilio.com/docs/verify/sms) · [Twilio Verify geographic permissions](https://www.twilio.com/docs/verify/verify-geo-permissions)
+3. Set the script properties below under **Project Settings → Script Properties**.
 4. Deploy the script as a web app executed as **Me**, available to **Anyone** where your Workspace permits it. Use its `/exec` URL for the website server. With the gateway key configured, the script serves the JSON data API. Staff use `/admin/` and customers use `/` on the website. [Apps Script Web Apps](https://developers.google.com/apps-script/guides/web)
 5. Run `node scripts/serve.mjs` on a Node.js host with HTTPS and these server-only environment variables. The local Node.js server can also run the admin with browser preview data.
 
@@ -49,9 +51,6 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 | `SPREADSHEET_ID` | The ID between `/d/` and `/edit` in the converted workbook URL |
 | `STAFF_EMAILS` | Comma-separated Google accounts for direct script-owner access |
 | `BARRAK_GATEWAY_KEY` | A random secret of at least 32 characters shared with the website server |
-| `TWILIO_API_KEY` | API key SID used for Twilio Verify |
-| `TWILIO_API_SECRET` | The API key secret |
-| `TWILIO_VERIFY_SERVICE_SID` | The Verify service SID |
 
 | Website server variable | Value |
 | --- | --- |
@@ -63,9 +62,9 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 | `BARRAK_HOST`, `BARRAK_PORT` | Optional listener address and port, defaulting to `127.0.0.1:3000` |
 | `BARRAK_TRUSTED_PROXY` | Optional IP address of the direct reverse proxy. Configure it only when that proxy appends the client address to `X-Forwarded-For` and the app is protected from direct internet access. |
 
-The website forwards requests to Apps Script using the server-only key. Cashiers sign in on the website. Customers verify their phone by SMS. The points balance and pickup history stay with the phone number in Sheets after sessions expire. The open storefront, staff pickup queue, and open customer lookup refresh about every eight seconds and on return to the page. The lookup and storefront show available points and pending pickup points separately.
+The website forwards requests to Apps Script using the server-only key. Cashiers and customers sign in on the website. Customer passwords are hashed on the server before anything is sent to Sheets. The points balance and pickup history stay with the phone number after sessions expire. The open storefront, staff pickup queue, and open customer lookup refresh about every eight seconds and on return to the page. The lookup and storefront show available points and pending pickup points separately.
 
-On the public host, redirect HTTP to HTTPS at the reverse proxy and keep the Node.js listener behind it. The app checks the website origin and requires the right session for protected calls. It also limits requests and verification attempts. Enable Twilio Fraud Guard and allow SMS delivery only to the countries the shop serves. Test sign-in and photo uploads through the real domain before rollout. [Twilio Fraud Guard](https://www.twilio.com/docs/verify/preventing-toll-fraud/sms-fraud-guard)
+On the public host, redirect HTTP to HTTPS at the reverse proxy and keep the Node.js listener behind it. The app checks the website origin and requires the right session for protected calls. It also limits requests and sign-in attempts. Test account setup, sign-in and photo uploads through the real domain before rollout.
 
 The customer menu and cashier catalog use the `Buy` column in `Merged Items` for USD selling prices. The customer menu shows USD only. Staff can save a shared LBP-per-USD rate in **Exchange rate**, and the cashier catalog shows each item's LBP equivalent at that rate. Google Sheets stores it in the **Exchange Rate** tab. Before the first save, each item uses its `BlackRate` from `Merged Items`. The browser preview saves rate changes in the current browser profile.
 
@@ -81,7 +80,7 @@ Use the pencil beside a catalog price to change it. Apps Script writes the USD p
 
 | Sheet | Records and keys |
 | --- | --- |
-| `Customers` | Normalized international phone number stored as text, first and last names, and the account's initial SMS verification time. The first verified sign-up sets the stored name. Counter-sale points and redemptions require a verified account. A legacy phone-only row becomes an account when the customer signs up. |
+| `Customers` | International phone number stored as text, first and last names, account activation time and a hidden column for the salted password hash. The first activation sets the name. Counter-sale points and redemptions require an activated account. |
 | `Merged Items` and `Categories` | Existing catalog. Apps Script resolves selected items and quantities against it. |
 | `Orders` | Stable request ID, status, item quantities, USD unit prices and applicable LBP rates saved in `Items`, order kind, phone and name at order time, estimated or earned points, redeemed points, and timestamps. Older orders may lack pricing. The first four legacy columns keep their positions. |
 | `LoyaltyLedger` | Point credits and deductions with a unique event key, phone, amount, reason, and timestamp. The existing `OrderID` column holds the transaction ID for standalone redemptions. Posted entries determine the available balance. The redemption code on the receipt identifies the deduction. |
@@ -89,7 +88,7 @@ Use the pencil beside a catalog price to change it. Apps Script writes the USD p
 | `Wheel Slices` | One row per slice in wheel order: slice ID, prize text, `Prize` or `No prize`, chance in percent, and stock (empty means no limit). Saving the wheel rewrites these rows. |
 | `Wheel Spins` | One row per spin: spin ID (the customer's request ID, so a retried spin is not counted twice), time, spin round, phone, customer name, slice, prize, prize code, valid-until time, status (`Unused`, `Redeemed`, or `No prize`), and when the prize was given. Created on the first spin. |
 
-The same Apps Script project uses a single script lock for order and point changes. The Sheet batch commits the order and linked points event together. Repeating the same completion or redemption request returns the saved result. Staff see active orders before completed orders, and the storefront refreshes balances and activity while open. SMS sessions use Apps Script cache and may require a fresh sign-in when a session expires. [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service) · [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch) · [Apps Script Cache](https://developers.google.com/apps-script/reference/cache/cache)
+The same Apps Script project uses a single script lock for order, points and account changes. The Sheet batch commits the order and linked points event together. Repeating the same completion or redemption request returns the saved result. Staff see active orders before completed orders, and the storefront refreshes balances and activity while open. Customer sessions use Apps Script cache. When a session expires, the customer can sign in again with their password. [Apps Script LockService](https://developers.google.com/apps-script/reference/lock/lock-service) · [Google Sheets batch updates](https://developers.google.com/workspace/sheets/api/guides/batch) · [Apps Script Cache](https://developers.google.com/apps-script/reference/cache/cache)
 
 ## Project layout
 

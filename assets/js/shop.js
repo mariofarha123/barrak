@@ -17,8 +17,7 @@
   let visibleLimit = pageSize;
   let cartReady = false;
   let submittingOrder = false;
-  let verification;
-  let registration;
+  let signInMode = 'sign-in';
   let orderRequestId;
   let activityRequest = 0;
   let catalogRequest = 0;
@@ -58,7 +57,12 @@
         return error.message;
       }
     },
-    'verification-code': input => /^\d{6}$/.test(BARRAK.phoneText(input.value)) ? '' : 'Enter the six-digit code from the SMS.'
+    'setup-code': input => /^[a-f\d]{10}$/i.test(input.value.trim()) ? '' : 'Enter the 10-character code from the cashier.',
+    'customer-password': input => {
+      if (!input.value.trim()) return 'Enter your password.';
+      const length = Array.from(input.value.normalize('NFC')).length;
+      return length > 128 || (signInMode !== 'sign-in' && length < 15) ? 'Use 15 to 128 characters.' : '';
+    }
   };
   const cartElement = byId('shop-cart');
   const cartDrawer = bootstrap.Offcanvas.getOrCreateInstance(cartElement);
@@ -106,8 +110,7 @@
 
   // Shows every missing or invalid field of the current step and focuses the first one.
   function signInReady() {
-    const ids = registration ? ['first-name', 'last-name'] : verification ? ['verification-code'] : ['customer-phone'];
-    const invalid = ids.map(byId).filter(input => !checkField(input));
+    const invalid = Object.keys(signInChecks).map(byId).filter(input => !input.matches(':disabled') && !checkField(input));
     invalid[0]?.focus();
     return !invalid.length;
   }
@@ -445,35 +448,19 @@
     signInButton.disabled = true;
     signInButton.textContent = 'Signing in…';
     try {
-      let profile;
-      if (registration) {
-        profile = await data.completeCustomerRegistration(registration.registration, {
-          firstName: byId('first-name').value, lastName: byId('last-name').value
-        });
-      } else if (verification) {
-        profile = await data.verifyCustomer(verification.challenge, BARRAK.phoneText(byId('verification-code').value));
-      } else {
-        profile = await data.signInCustomer({ phone: phone.number() });
-      }
+      const details = { phone: phone.number(), password: byId('customer-password').value };
+      const profile = signInMode === 'sign-in' ? await data.signInCustomer(details) : await data.activateCustomerAccount({
+        ...details, mode: signInMode, code: byId('setup-code').value,
+        firstName: byId('first-name').value, lastName: byId('last-name').value
+      });
       if (profile.registration) {
-        registration = profile;
-        verification = undefined;
-        toggleSignInStep();
+        setSignInMode('create');
         byId('first-name').focus();
-        return;
-      }
-      if (profile.challenge) {
-        verification = profile;
-        toggleSignInStep();
-        byId('verification-code').focus();
         return;
       }
       signInForm.reset();
       phone.refresh();
-      clearFieldErrors();
-      verification = undefined;
-      registration = undefined;
-      toggleSignInStep();
+      setSignInMode('sign-in');
       showCustomerView(profile);
       byId('shop-title').focus();
     } catch (error) {
@@ -485,27 +472,32 @@
   }
 
   function signInLabel() {
-    if (registration) return 'Create account';
-    if (verification) return 'Verify code';
-    return data.live ? 'Send SMS code' : 'Continue';
+    if (signInMode === 'create') return 'Create account';
+    if (signInMode === 'reset') return 'Save new password';
+    return data.live ? 'Sign in' : 'Continue';
   }
 
-  function toggleSignInStep() {
-    const active = Boolean(verification);
-    const creating = Boolean(registration);
-    byId('sign-in-details').hidden = byId('sign-in-details').disabled = active || creating;
+  function setSignInMode(mode) {
+    signInMode = mode;
+    const creating = mode === 'create';
+    const resetting = mode === 'reset';
+    const usingCode = data.live && mode !== 'sign-in';
     byId('sign-in-profile').hidden = byId('sign-in-profile').disabled = !creating;
-    byId('registration-phone').textContent = creating ? `Save your name for ${registration.phone}.` : '';
-    byId('sign-in-verification').hidden = !active;
-    byId('verification-code').required = active;
-    byId('verification-code').disabled = !active;
-    byId('verification-code').value = '';
-    fieldError(byId('verification-code'));
-    byId('verification-sent').textContent = active ? `Enter the 6-digit code we sent to ${verification.phone}.` : '';
-    byId('sign-in-title').textContent = creating ? 'Create your account' : active ? 'Check your phone' : 'Sign in';
-    byId('sign-in-intro').hidden = active || creating;
-    byId('change-phone').hidden = !active && !creating;
-    byId('change-phone').textContent = active ? 'Use a different number or resend' : 'Use a different number';
+    byId('sign-in-setup').hidden = byId('setup-code').disabled = !usingCode;
+    byId('sign-in-password-field').hidden = byId('customer-password').disabled = !data.live;
+    byId('customer-password-help').hidden = !usingCode;
+    byId('customer-password').autocomplete = usingCode ? 'new-password' : 'current-password';
+    byId('customer-password').value = byId('setup-code').value = '';
+    byId('first-name').value = byId('last-name').value = '';
+    byId('sign-in-title').textContent = creating ? 'Create your account' : resetting ? 'Reset your password' : 'Sign in';
+    byId('sign-in-intro').textContent = usingCode ? 'Enter the one-time code the cashier gave you for this phone number.'
+      : creating ? 'Save your name for this phone number.' : data.live ? 'Use your phone number and password to find your orders and rewards.'
+        : 'Enter your phone number to continue in this browser preview.';
+    byId('create-account').hidden = byId('reset-password').hidden = !data.live || mode !== 'sign-in';
+    byId('back-to-sign-in').hidden = mode === 'sign-in';
+    clearFieldErrors();
+    message('sign-in-error');
+    signInButton.textContent = signInLabel();
   }
 
   function signOut() {
@@ -945,17 +937,13 @@
   phone.country.addEventListener('change', () => {
     if (phone.input.value.trim() || phone.input.hasAttribute('aria-invalid')) checkField(phone.input);
   });
-  byId('change-phone').addEventListener('click', () => {
-    if (signInButton.disabled) return;
-    verification = undefined;
-    registration = undefined;
-    byId('first-name').value = byId('last-name').value = '';
-    clearFieldErrors();
-    toggleSignInStep();
-    message('sign-in-error');
-    signInButton.textContent = signInLabel();
-    byId('customer-phone').focus();
-  });
+  for (const [id, mode] of [['create-account', 'create'], ['reset-password', 'reset'], ['back-to-sign-in', 'sign-in']]) {
+    byId(id).addEventListener('click', () => {
+      if (signInButton.disabled) return;
+      setSignInMode(mode);
+      phone.input.focus();
+    });
+  }
   byId('sign-out').addEventListener('click', signOut);
   byId('shop-more-items').addEventListener('click', () => {
     visibleLimit += pageSize;
@@ -998,7 +986,7 @@
     window.addEventListener('focus', refreshActivity);
     document.addEventListener('visibilitychange', refreshActivity);
   }
-  signInButton.textContent = signInLabel();
+  setSignInMode('sign-in');
   // The sign-in screen stays invisible until it is final, so its reveal plays once and nothing moves
   // afterwards: the saved session has been checked and the fonts are in (or two seconds have passed).
   const fontsLoaded = Promise.race([

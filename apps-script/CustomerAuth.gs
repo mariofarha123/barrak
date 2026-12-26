@@ -1,87 +1,113 @@
-const VERIFICATION_SECONDS = 600;
-const MAX_VERIFICATION_ATTEMPTS = 5;
+const CUSTOMER_SETUP_SECONDS = 900;
+const CUSTOMER_SETUP_ATTEMPTS = 5;
 const SESSION_SECONDS = 21600;
+const VERIFIER_HEADER = 'PasswordVerifier';
+const VERIFIER_COLUMN = 5;
+const VERIFIER_PATTERN = /^[a-f0-9]{32}\.[a-f0-9]{64}$/;
+const SETUP_ERROR = 'That setup code is invalid or expired. Ask the cashier for a new code.';
 
-function sendCustomerCode(details) {
-  const phone = BARRAK.requirePhone(details?.phone);
-  const names = details.firstName === undefined && details.lastName === undefined ? null : BARRAK.customerNames(details);
-  const cache = CacheService.getScriptCache();
-  const cooldown = `sms:${phone}`;
-  withWriteLock_(() => {
-    if (cache.get(cooldown)) throw new Error('Wait one minute before requesting another code.');
-    cache.put(cooldown, 'sent', 60);
+function issueCustomerSetup_(value, mode, proof) {
+  requireStaff_();
+  const phone = BARRAK.requirePhone(value);
+  if (!['create', 'reset'].includes(mode) || !/^[a-f0-9]{64}$/.test(proof)) throw new Error('Invalid setup request.');
+  return withWriteLock_(() => {
+    const account = customerAccount_(openBook_(), phone);
+    if (mode === 'create' && account) throw new Error('This customer already has an account. Look them up again.');
+    if (mode === 'reset' && !account) throw new Error('There is no account for this number yet. Look up the customer again.');
+    const expiresAt = Date.now() + CUSTOMER_SETUP_SECONDS * 1000;
+    CacheService.getScriptCache().put(`customer-setup:${phone}`, JSON.stringify({ mode, proof, expiresAt, attempts: 0 }), CUSTOMER_SETUP_SECONDS);
+    return { expiresAt };
   });
-  const verification = verifyRequest_('Verifications', { To: phone, Channel: 'sms' });
-  if (verification?.status !== 'pending' || !verification.sid) throw new Error('Could not send a code. Try again shortly.');
-
-  const challenge = Utilities.getUuid();
-  const expiresAt = Date.now() + VERIFICATION_SECONDS * 1000;
-  cache.put(`challenge:${challenge}`, JSON.stringify({ phone, names, sid: verification.sid, expiresAt }), VERIFICATION_SECONDS);
-  return { challenge, phone };
 }
 
-function verifyCustomerCode(challenge, code) {
-  const id = recordId_(challenge);
-  if (!/^\d{6}$/.test(text_(code))) throw new Error('Enter the six-digit code from the SMS.');
-  const cache = CacheService.getScriptCache();
-  const key = `challenge:${id}`;
-  const pending = withWriteLock_(() => {
-    const record = JSON.parse(cache.get(key));
-    const now = Date.now();
-    if (!record || (record.expiresAt && record.expiresAt <= now)) throw new Error('The code expired. Request a new code.');
-    if ((record.attempts || 0) >= MAX_VERIFICATION_ATTEMPTS) throw new Error('Too many code attempts. Request a new code.');
-    if (!record.expiresAt) record.expiresAt = now + VERIFICATION_SECONDS * 1000;
-    record.attempts = (record.attempts || 0) + 1;
-    cache.put(key, JSON.stringify(record), Math.ceil((record.expiresAt - now) / 1000));
-    return record;
-  });
-  const verification = verifyRequest_('VerificationCheck', { VerificationSid: pending.sid, Code: text_(code) });
-  if (verification?.status !== 'approved' || verification.to !== pending.phone) {
-    throw new Error('That code could not be verified. Try again or request a new code.');
-  }
-  const { phone } = pending;
-  const profile = withWriteLock_(() => {
-    if (!cache.get(key) || pending.expiresAt <= Date.now()) throw new Error('The code expired. Request a new code.');
-    const names = pending.names || (pending.firstName && BARRAK.customerNames(pending));
-    const account = verifiedCustomer_(openBook_(), phone, names);
-    cache.remove(key);
-    return account;
-  });
-  if (profile) return customerSession_(profile);
-  const registration = Utilities.getUuid();
-  cache.put(`registration:${registration}`, phone, VERIFICATION_SECONDS);
-  return { registration, phone };
-}
-
-function completeCustomerRegistration(registration, details) {
-  const key = `registration:${recordId_(registration)}`;
-  const names = BARRAK.customerNames(details);
+function activateCustomerAccount_(request) {
+  const phone = BARRAK.requirePhone(request?.phone);
+  const { mode, proof, verifier } = request;
+  if (!['create', 'reset'].includes(mode) || !VERIFIER_PATTERN.test(verifier)) throw new Error('Invalid setup request.');
+  const names = mode === 'create' ? BARRAK.customerNames(request) : null;
   return withWriteLock_(() => {
     const cache = CacheService.getScriptCache();
-    const phone = cache.get(key);
-    if (!phone) throw new Error('Your verification expired. Request a new SMS code.');
-    const session = customerSession_(verifiedCustomer_(openBook_(), phone, names));
+    const key = `customer-setup:${phone}`;
+    const setup = JSON.parse(cache.get(key));
+    if (!setup || setup.expiresAt <= Date.now() || setup.attempts >= CUSTOMER_SETUP_ATTEMPTS) throw new Error(SETUP_ERROR);
+    if (setup.mode !== mode || !gatewayKeyMatches_(proof, setup.proof)) {
+      setup.attempts += 1;
+      cache.put(key, JSON.stringify(setup), Math.max(1, Math.ceil((setup.expiresAt - Date.now()) / 1000)));
+      throw new Error(SETUP_ERROR);
+    }
+    const book = openBook_();
+    const existing = findCustomer_(book, phone);
+    if (Boolean(existing?.profile.verified) !== (mode === 'reset')) throw new Error(SETUP_ERROR);
+    const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
+    customerVerifierColumn_(sheet, true);
+    let profile;
+    let write;
+    if (mode === 'reset') {
+      const { firstName, lastName } = existing.profile;
+      profile = { phone, firstName, lastName };
+      write = setCells_(sheet, existing.row, VERIFIER_COLUMN - 1, [verifier]);
+    } else {
+      profile = { phone, ...names };
+      const values = [phone, names.firstName, names.lastName, new Date(), verifier];
+      write = existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values);
+    }
+    if (mode === 'reset') cache.remove(`customer-version:${phone}`);
+    applyCommerceWrites_(book, [write]);
     cache.remove(key);
-    return session;
+    return customerSession_(profile, verifier);
   });
 }
 
-function verifiedCustomer_(book, phone, names) {
-  const existing = findCustomer_(book, phone);
-  if (existing?.profile.verified) {
-    const { firstName, lastName } = existing.profile;
-    return { phone, firstName, lastName };
+function customerVerifierColumn_(sheet, writable) {
+  if (sheet.getMaxColumns() < VERIFIER_COLUMN) {
+    if (!writable) return null;
+    sheet.insertColumnsAfter(VERIFIER_COLUMN - 1, 1);
   }
-  if (!names) return null;
-  const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
-  const values = [phone, names.firstName, names.lastName, new Date()];
-  applyCommerceWrites_(book, [existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values)]);
-  return { phone, ...names };
+  const cell = sheet.getRange(1, VERIFIER_COLUMN);
+  const heading = cell.getValue();
+  if (heading === VERIFIER_HEADER) return sheet;
+  if (!heading && writable) {
+    cell.setValue(VERIFIER_HEADER);
+    sheet.hideColumns(VERIFIER_COLUMN);
+    return sheet;
+  }
+  if (heading) throw new Error('Check the customer credential column in the Customers sheet.');
+  return null;
 }
 
-function customerSession_(profile) {
+function customerVerifier_(book, row) {
+  const sheet = customerVerifierColumn_(namedSheet_(book, 'Customers'), false);
+  const value = sheet?.getRange(row, VERIFIER_COLUMN).getValue();
+  return VERIFIER_PATTERN.test(value) ? value : null;
+}
+
+function getCustomerVerifier_(value) {
+  const phone = BARRAK.requirePhone(value);
+  const book = openBook_();
+  const account = customerAccount_(book, phone);
+  return account ? customerVerifier_(book, account.row) : null;
+}
+
+function openCustomerSession_(value, verifier) {
+  const phone = BARRAK.requirePhone(value);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const account = customerAccount_(book, phone);
+    if (!account || !VERIFIER_PATTERN.test(verifier) || customerVerifier_(book, account.row) !== verifier) {
+      throw new Error('The phone number or password is incorrect.');
+    }
+    const { firstName, lastName } = account.profile;
+    return customerSession_({ phone, firstName, lastName }, verifier);
+  });
+}
+
+function customerSession_(profile, verifier) {
   const token = `${Utilities.getUuid()}${Utilities.getUuid()}`;
-  CacheService.getScriptCache().put(`session:${token}`, profile.phone, SESSION_SECONDS);
+  const version = verifier.slice(0, 32);
+  CacheService.getScriptCache().putAll({
+    [`customer-version:${profile.phone}`]: version,
+    [`session:${token}`]: JSON.stringify({ phone: profile.phone, version })
+  }, SESSION_SECONDS);
   return { token, profile };
 }
 
@@ -98,27 +124,15 @@ function getCustomerSession(token) {
 }
 
 function sessionPhone_(token) {
-  const phone = validSessionToken_(token) && CacheService.getScriptCache().get(`session:${token}`);
-  if (!phone) throw new Error('Your session expired. Sign in again.');
-  return phone;
+  const cache = CacheService.getScriptCache();
+  const record = validSessionToken_(token) && cache.get(`session:${token}`);
+  const session = record && record.startsWith('{') ? JSON.parse(record) : null;
+  if (!session?.version || cache.get(`customer-version:${session.phone}`) !== session.version) {
+    throw new Error('Your session expired. Sign in again.');
+  }
+  return session.phone;
 }
 
 function validSessionToken_(token) {
   return typeof token === 'string' && /^[a-f0-9-]{72}$/i.test(token);
-}
-
-function verifyRequest_(resource, payload) {
-  const properties = PropertiesService.getScriptProperties();
-  const key = properties.getProperty('TWILIO_API_KEY');
-  const secret = properties.getProperty('TWILIO_API_SECRET');
-  const service = properties.getProperty('TWILIO_VERIFY_SERVICE_SID');
-  if (!key || !secret || !/^VA[a-f\d]{32}$/i.test(service || '')) throw new Error('SMS sign-in is unavailable. Contact the shop.');
-  const response = UrlFetchApp.fetch(`https://verify.twilio.com/v2/Services/${service}/${resource}`, {
-    method: 'post',
-    headers: { Authorization: `Basic ${Utilities.base64Encode(`${key}:${secret}`)}` },
-    payload,
-    muteHttpExceptions: true
-  });
-  const status = response.getResponseCode();
-  return status >= 200 && status < 300 ? JSON.parse(response.getContentText()) : null;
 }

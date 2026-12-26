@@ -1,6 +1,5 @@
 (() => {
   const gateway = document.body.dataset.barrakApi;
-  const staffGateway = document.body.dataset.barrakStaffApi || gateway;
   const bridge = gateway || window.google?.script?.run;
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
@@ -11,7 +10,6 @@
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   let workbook;
   let gatewaySession;
-  let previewRegistration;
 
   function callGoogle(method, ...args) {
     if (gateway) return websiteRequest(method, ...args);
@@ -21,7 +19,7 @@
   }
 
   async function websiteRequest(method, ...args) {
-    const response = await fetch(gateway || staffGateway, {
+    const response = await fetch(gateway, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ method, args })
@@ -110,13 +108,12 @@
   }
 
   async function signInCustomer(details) {
-    if (bridge) return callGoogle('sendCustomerCode', details);
+    if (gateway) return storeCustomerSession(await websiteRequest('signInCustomer', details));
+    if (bridge) throw new Error('Sign in on the Barrak website.');
     const phone = BARRAK.requirePhone(details.phone);
     const existing = previewAccount(previewState(), phone);
     if (existing) return startPreviewSession(existing);
-    if (details.firstName !== undefined || details.lastName !== undefined) return registerPreview(phone, details);
-    previewRegistration = { registration: crypto.randomUUID(), phone };
-    return previewRegistration;
+    return { registration: true };
   }
 
   function startPreviewSession(profile) {
@@ -137,17 +134,10 @@
     return startPreviewSession(profile);
   }
 
-  async function verifyCustomer(challenge, code) {
-    const session = await callGoogle('verifyCustomerCode', challenge, code);
-    return session.registration ? session : storeCustomerSession(session);
-  }
-
-  async function completeCustomerRegistration(registration, details) {
-    if (bridge) return storeCustomerSession(await callGoogle('completeCustomerRegistration', registration, details));
-    if (previewRegistration?.registration !== registration) throw new Error('Start sign-in again to create your account.');
-    const profile = await registerPreview(previewRegistration.phone, details);
-    previewRegistration = undefined;
-    return profile;
+  async function activateCustomerAccount(details) {
+    if (gateway) return storeCustomerSession(await websiteRequest('activateCustomerAccount', details));
+    if (bridge) throw new Error('Sign in on the Barrak website.');
+    return registerPreview(BARRAK.requirePhone(details.phone), details);
   }
 
   function storeCustomerSession(session) {
@@ -785,7 +775,7 @@
   window.barrakData = {
     source: bridge ? 'Google Sheets' : 'Workbook preview',
     live: Boolean(bridge),
-    staffLoginRequired: Boolean(staffGateway),
+    staffLoginRequired: Boolean(gateway),
     staffSession: () => websiteRequest('staffSession'),
     signInStaff: (username, password) => websiteRequest('signInStaff', username, password),
     changeStaffPassword: (current, password) => websiteRequest('changeStaffPassword', current, password),
@@ -793,8 +783,7 @@
     currentCustomer,
     resumeCustomer,
     signInCustomer,
-    verifyCustomer,
-    completeCustomerRegistration,
+    activateCustomerAccount,
     signOutCustomer,
     load,
     loadShop,
@@ -822,6 +811,7 @@
     savePhoto,
     prepareOneOffPhoto: file => preparePhoto(file, { thumbnail: true }),
     lookupCustomer,
+    issueCustomerSetup: (phone, mode) => websiteRequest('issueCustomerSetup', phone, mode),
     completeCounterSale,
     creditCounterSale,
     placeCustomerOrder,

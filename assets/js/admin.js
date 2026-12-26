@@ -169,6 +169,7 @@
     byId('catalog-view').hidden = !catalog;
     byId('orders-view').hidden = view !== 'orders';
     customersView.hidden = view !== 'customers';
+    if (customersView.hidden) clearCustomerSetup();
     byId('exchange-rate-view').hidden = view !== 'exchange-rate';
     byId('visits-view').hidden = view !== 'visits';
     byId('wheel-view').hidden = view !== 'wheel';
@@ -1085,7 +1086,11 @@
   }
 
   function showLoyaltyCustomer(result) {
+    const changedAccount = loyaltyCustomer?.phone !== result.phone || Boolean(loyaltyCustomer?.profile) !== Boolean(result.profile);
     loyaltyCustomer = result;
+    if (changedAccount) clearCustomerSetup();
+    byId('customer-setup').hidden = !data.live;
+    byId('open-customer-setup').textContent = result.profile ? 'Reset customer password' : 'Set up customer sign-in';
     byId('customer-metadata').hidden = false;
     byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No account for this number';
     byId('customer-number').textContent = result.phone;
@@ -1419,12 +1424,56 @@
   });
   lookupForm.addEventListener('submit', findLoyaltyCustomer);
   byId('give-stamp-gift').addEventListener('click', giveStampGift);
+  function clearCustomerSetup() {
+    byId('customer-setup-confirm').hidden = true;
+    byId('open-customer-setup').setAttribute('aria-expanded', 'false');
+    message('customer-setup-feedback');
+  }
+
+  byId('open-customer-setup').addEventListener('click', event => {
+    if (!loyaltyCustomer) return;
+    const confirmation = byId('customer-setup-confirm');
+    if (!confirmation.hidden) {
+      clearCustomerSetup();
+      return;
+    }
+    message('customer-setup-feedback');
+    byId('customer-setup-instruction').textContent = `Confirm in person that ${loyaltyCustomer.phone} is the customer’s number. Give the code only to that customer.`;
+    confirmation.hidden = false;
+    event.currentTarget.setAttribute('aria-expanded', 'true');
+    byId('issue-customer-setup').focus();
+  });
+
+  byId('issue-customer-setup').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    if (!loyaltyCustomer || button.disabled) return;
+    const { phone, profile } = loyaltyCustomer;
+    const matchesLookup = () => !customersView.hidden && loyaltyCustomer?.phone === phone &&
+      Boolean(loyaltyCustomer.profile) === Boolean(profile);
+    button.disabled = true;
+    try {
+      const { code, expiresAt } = await data.issueCustomerSetup(phone, profile ? 'reset' : 'create');
+      if (!matchesLookup()) return;
+      clearCustomerSetup();
+      const expiry = new Intl.DateTimeFormat('en', { timeStyle: 'short', timeZone: 'Asia/Beirut' }).format(new Date(expiresAt));
+      const action = profile ? 'Forgot password?' : 'Create account';
+      message('customer-setup-feedback', `Code ${code} · Expires at ${expiry}. Ask the customer to select ${action} on their phone.`);
+      byId('open-customer-setup').focus();
+    } catch (error) {
+      if (matchesLookup()) message('customer-setup-feedback', errorText(error));
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   function clearLoyaltyLookup() {
     loyaltyCustomer = undefined;
     customerHistoryLimit = customerHistoryPageSize;
     redemption = undefined;
     showRedemptionReview();
     byId('customer-metadata').hidden = true;
+    byId('customer-setup').hidden = true;
+    clearCustomerSetup();
     byId('customer-stamps').hidden = true;
     byId('customer-wheel').hidden = true;
     byId('customer-wheel-prizes').replaceChildren();
@@ -1765,11 +1814,13 @@
   catalogResize.observe(grid);
 
   async function openStaffDashboard() {
-    if (!data.staffLoginRequired) {
-      byId('staff-local-server').hidden = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-      return false;
-    }
     const layout = document.querySelector('.admin-layout');
+    // The browser preview holds only this browser's data, so it opens without a sign-in.
+    if (!data.staffLoginRequired) {
+      layout.hidden = false;
+      byId('admin-skip-link').href = '#main-content';
+      return true;
+    }
     const screen = byId('staff-sign-in');
     const heading = byId('staff-sign-in-title');
     const intro = byId('staff-sign-in-intro');
@@ -1885,7 +1936,7 @@
     } catch (error) {
       message('staff-sign-in-error', errorText(error));
     }
-    login.hidden = false;
+    screen.hidden = login.hidden = false;
     password.focus();
     return false;
   }
