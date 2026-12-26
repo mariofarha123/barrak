@@ -1,24 +1,67 @@
 (() => {
   const gateway = document.body.dataset.barrakApi;
-  const bridge = gateway || window.google?.script?.run;
+  const { api = '', site = '' } = window.barrakConfig || {};
+  // The browser talks to the shop's Apps Script web app directly unless a website server is in between.
+  const direct = !gateway && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(api) ? api : '';
+  const website = gateway || direct;
+  const bridge = website || window.google?.script?.run;
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
   const sessionKey = 'barrak-customer-phone';
   const previewSessionKey = 'barrak-preview-sign-in';
   const liveSessionKey = 'barrak-customer-session';
+  const staffSessionKey = 'barrak-staff-session';
+  const sessionStore = direct ? localStorage : sessionStorage;
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   let workbook;
   let gatewaySession;
 
   function callGoogle(method, ...args) {
-    if (gateway) return websiteRequest(method, ...args);
+    if (website) return websiteRequest(method, ...args);
     return new Promise((resolve, reject) => {
       bridge.withSuccessHandler(resolve).withFailureHandler(reject)[method](...args);
     });
   }
 
+  async function directRequest(method, args) {
+    let body;
+    try {
+      // A plain text body keeps this a simple request, which Apps Script can answer across origins.
+      const response = await fetch(direct, {
+        method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(45000),
+        body: JSON.stringify({ method, args, session: localStorage.getItem(staffSessionKey) || undefined })
+      });
+      body = await response.json();
+    } catch {
+      throw new Error('The shop connection is unavailable. Check your internet and try again.');
+    }
+    if (body.error === 'Sign in as staff to continue.') {
+      localStorage.removeItem(staffSessionKey);
+      window.dispatchEvent(new Event('barrak-staff-expired'));
+    }
+    if (body.error) throw new Error(body.error);
+    return body.result;
+  }
+
+  async function staffSignIn(method, ...args) {
+    const session = await websiteRequest(method, ...args);
+    if (direct) localStorage.setItem(staffSessionKey, session.token);
+    return session;
+  }
+
+  async function staffSession() {
+    if (direct && !localStorage.getItem(staffSessionKey)) return { signedIn: false, mustChangePassword: false };
+    return websiteRequest('staffSession');
+  }
+
+  async function signOutStaff() {
+    if (direct) localStorage.removeItem(staffSessionKey);
+    else await websiteRequest('signOutStaff');
+  }
+
   async function websiteRequest(method, ...args) {
+    if (direct) return directRequest(method, args);
     const response = await fetch(gateway, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -85,7 +128,7 @@
   }
 
   function liveSession() {
-    return gatewaySession || JSON.parse(sessionStorage.getItem(liveSessionKey));
+    return gatewaySession || JSON.parse(sessionStore.getItem(liveSessionKey));
   }
 
   function customerSessionId() {
@@ -108,7 +151,7 @@
   }
 
   async function signInCustomer(details) {
-    if (gateway) return storeCustomerSession(await websiteRequest('signInCustomer', details));
+    if (website) return storeCustomerSession(await websiteRequest('signInCustomer', details));
     if (bridge) throw new Error('Sign in on the Barrak website.');
     const phone = BARRAK.requirePhone(details.phone);
     const existing = previewAccount(previewState(), phone);
@@ -135,7 +178,7 @@
   }
 
   async function activateCustomerAccount(details) {
-    if (gateway) return storeCustomerSession(await websiteRequest('activateCustomerAccount', details));
+    if (website) return storeCustomerSession(await websiteRequest('activateCustomerAccount', details));
     if (bridge) throw new Error('Sign in on the Barrak website.');
     return registerPreview(BARRAK.requirePhone(details.phone), details);
   }
@@ -144,7 +187,7 @@
     if (gateway) {
       gatewaySession = session;
       sessionStorage.removeItem(liveSessionKey);
-    } else sessionStorage.setItem(liveSessionKey, JSON.stringify(session));
+    } else sessionStore.setItem(liveSessionKey, JSON.stringify(session));
     return session.profile;
   }
 
@@ -152,8 +195,8 @@
     if (bridge) {
       const token = customerSessionId();
       gatewaySession = undefined;
-      sessionStorage.removeItem(liveSessionKey);
-      if (token) callGoogle('endCustomerSession', token).catch(() => {});
+      sessionStore.removeItem(liveSessionKey);
+      if (token && !direct) callGoogle('endCustomerSession', token).catch(() => {});
       return;
     }
     if (localStorage.getItem(previewSessionKey) === sessionStorage.getItem(sessionKey)) localStorage.removeItem(previewSessionKey);
@@ -775,11 +818,15 @@
   window.barrakData = {
     source: bridge ? 'Google Sheets' : 'Workbook preview',
     live: Boolean(bridge),
-    staffLoginRequired: Boolean(gateway),
-    staffSession: () => websiteRequest('staffSession'),
-    signInStaff: (username, password) => websiteRequest('signInStaff', username, password),
-    changeStaffPassword: (current, password) => websiteRequest('changeStaffPassword', current, password),
-    signOutStaff: () => websiteRequest('signOutStaff'),
+    // Customers of the directly connected site choose their own PIN; Apps Script is slower, so pages refresh less often.
+    pinSignIn: Boolean(direct),
+    refreshEvery: direct ? 20000 : 8000,
+    siteUrl: () => direct ? new URL(site) : new URL('../', location.href),
+    staffLoginRequired: Boolean(website),
+    staffSession,
+    signInStaff: (username, password) => staffSignIn('signInStaff', username, password),
+    changeStaffPassword: (current, password) => staffSignIn('changeStaffPassword', current, password),
+    signOutStaff,
     currentCustomer,
     resumeCustomer,
     signInCustomer,

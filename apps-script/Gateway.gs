@@ -4,7 +4,10 @@ function doPost(event) {
   const raw = event?.postData?.contents;
   if (!raw || raw.length > 2300000) return gatewayResponse_({ error: 'Invalid request.' });
   try {
-    const { key, method, args, staff } = JSON.parse(raw);
+    const request = JSON.parse(raw);
+    const { key, method, args, staff } = request;
+    // The website's own browser code has no gateway key; it signs people in through Direct.gs.
+    if (key === undefined) return gatewayResponse_({ result: directRequest_(request) ?? null });
     const expected = PropertiesService.getScriptProperties().getProperty('BARRAK_GATEWAY_KEY');
     if (!gatewayKeyMatches_(key, expected)) {
       return gatewayResponse_({ error: 'Website connection unavailable.' });
@@ -12,19 +15,7 @@ function doPost(event) {
     if (typeof method !== 'string' || !Array.isArray(args) || args.length > 8) {
       return gatewayResponse_({ error: 'Invalid request.' });
     }
-    const customerActions = {
-      getCustomerVerifier: getCustomerVerifier_, openCustomerSession: openCustomerSession_,
-      activateCustomerAccount: activateCustomerAccount_, endCustomerSession, getCustomerSession, getCustomerDashboard,
-      getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto, getCustomerVisits, recordCustomerVisit,
-      getCustomerWheel, spinWheel
-    };
-    const staffActions = {
-      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, saveCatalogItem, deleteCatalogItem, getItemPhoto, lookupCustomer,
-      saveCatalogCategory, deleteCatalogCategory,
-      completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
-      getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift,
-      getWheelDashboard, saveWheel, startWheelRound, redeemWheelPrize, issueCustomerSetup: issueCustomerSetup_
-    };
+    const { customerActions, staffActions } = gatewayActions_();
     const methodIsStaff = Object.prototype.hasOwnProperty.call(staffActions, method);
     if ((!methodIsStaff && !Object.prototype.hasOwnProperty.call(customerActions, method)) ||
         (methodIsStaff && staff !== true)) {
@@ -40,6 +31,24 @@ function doPost(event) {
   } finally {
     gatewayStaff_ = false;
   }
+}
+
+function gatewayActions_() {
+  return {
+    customerActions: {
+      getCustomerVerifier: getCustomerVerifier_, openCustomerSession: openCustomerSession_,
+      activateCustomerAccount: activateCustomerAccount_, endCustomerSession, getCustomerSession, getCustomerDashboard,
+      getCustomerActivity, placeCustomerOrder, getCustomerItemPhoto, getCustomerVisits, recordCustomerVisit,
+      getCustomerWheel, spinWheel
+    },
+    staffActions: {
+      getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, saveCatalogItem, deleteCatalogItem, getItemPhoto, lookupCustomer,
+      saveCatalogCategory, deleteCatalogCategory,
+      completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
+      getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift,
+      getWheelDashboard, saveWheel, startWheelRound, redeemWheelPrize, issueCustomerSetup: issueCustomerSetup_
+    }
+  };
 }
 
 function gatewayKeyMatches_(key, expected) {

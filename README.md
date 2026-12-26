@@ -10,11 +10,11 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
-In the browser preview, the admin opens without a sign-in, both locally and on static hosting such as GitHub Pages. When the server is connected to Google Sheets, the admin asks for username `admin` and its password. Use **Change password** in the admin header to update it. Changing the password ends the other admin sessions.
+In the browser preview, the admin opens without a sign-in, both locally and on static hosting such as GitHub Pages. When the site is connected to Google Sheets, the admin asks for username `admin` and its password. Use **Change password** in the admin header to update it. Changing the password ends the other admin sessions.
 
-The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). The storefront and cashier dashboard save phone numbers in the same international format. On the connected website, customers sign in with their phone number and password. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
+The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). The storefront and cashier dashboard save phone numbers in the same international format. On the connected website, customers sign in with their phone number and a PIN. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
 
-In **Customers**, look up the phone number and choose **Set up customer sign-in**. Confirm the number with the customer in person before issuing the code. The customer chooses **Create account** on their phone and enters the same number, their name, the code and a password of at least 15 characters. Codes work once and expire after 15 minutes. For an existing account, choose **Reset customer password** and have the customer select **Forgot password?**. A password reset ends old sign-ins and keeps the saved name, points and order history.
+With a website server, look up the phone number in **Customers** and choose **Set up customer sign-in**. Confirm the number with the customer in person before issuing the code. The customer chooses **Create account** on their phone and enters the same number, their name, the code and a password of at least 15 characters. Codes work once and expire after 15 minutes. For an existing account, choose **Reset customer password** and have the customer select **Forgot password?**. A password reset ends old sign-ins and keeps the saved name, points and order history.
 
 ## Order and loyalty flow
 
@@ -38,10 +38,27 @@ Barrak awards 10 points per item when a pickup is collected or when a customer a
 
 Only available points can be redeemed. The cashier can reopen the same phone lookup after a lost confirmation to retrieve the receipt or retry the original deduction. The system checks the balance again when staff confirm the deduction.
 
-## Deploy the Google Sheets backend
+## Connect the site to Google Sheets
+
+The published site can stay on GitHub Pages and talk to Google Sheets directly.
+
+1. Upload `Merged_Items_and_Categories.xlsx` to Drive, open it and choose **File → Save as Google Sheets**. Keep the sheet names and headers, and keep the workbook private.
+2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and replace the contents of `Code.gs` with `dist/google-sheets/Code.gs`. Under **Project Settings**, turn on **Show "appsscript.json" manifest file in editor**, then replace that file with `dist/google-sheets/appsscript.json`.
+3. Run `setupBarrak` in the editor and allow access. The execution log shows the temporary admin password.
+4. Choose **Deploy → New deployment → Web app**, executed as **Me** with access for **Anyone**. Put the `/exec` URL in `api` in `assets/js/config.js` and publish the site.
+5. Sign in at `/admin/` with username `admin` and the temporary password, then choose your own. Save the stamp card and the wheel again, and print the new QR codes.
+
+After changing the backend, paste the new `Code.gs` and choose **Deploy → Manage deployments → Edit → New version** to keep the same URL.
+
+Customers choose **Create account** and enter their phone number, name and a 6-digit PIN. They stay signed in on that browser for 90 days. Phone numbers are not verified by SMS. Five wrong PINs lock sign-in for that number for 15 minutes. For a forgotten PIN, staff confirm the number in person, look it up in **Customers** and choose **Reset customer PIN**. The customer enters the one-time code under **Forgot PIN?**. Admin sign-ins last 12 hours. If the admin password is lost, run `resetAdminPassword` in the Apps Script editor. Open pages refresh about every 20 seconds.
+
+## Use a website server instead
+
+This is an alternative to the direct connection above. Leave `api` empty in `assets/js/config.js`. Here customers use a password and a cashier setup code.
+
 
 1. Open the original workbook in Drive and choose **File → Save as Google Sheets**. Keep the `Merged Items` and `Categories` names and headers. Keep the workbook private. [Google’s workbook conversion instructions](https://support.google.com/docs/answer/9331167)
-2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and upload the generated files from `dist/apps-script/`. Include the manifest and enable the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
+2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and paste the two generated files from `dist/google-sheets/`. Enable the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
 3. Set the script properties below under **Project Settings → Script Properties**.
 4. Deploy the script as a web app executed as **Me**, available to **Anyone** where your Workspace permits it. Use its `/exec` URL for the website server. With the gateway key configured, the script serves the JSON data API. Staff use `/admin/` and customers use `/` on the website. [Apps Script Web Apps](https://developers.google.com/apps-script/guides/web)
 5. Run `node scripts/serve.mjs` on a Node.js host with HTTPS and these server-only environment variables. The local Node.js server can also run the admin with browser preview data.
@@ -105,6 +122,7 @@ The same Apps Script project uses a single script lock for order, points and acc
 | `assets/js/wheel.js` | Draws and animates the prize wheel on the customer site and in the dashboard preview |
 | `assets/js/shop.js` | Customer sign-in, menu, order, points, stamp card, and My orders |
 | `assets/js/select.js` | Site-styled dropdowns: every `<select>` keeps working underneath, the list always opens downward, and long lists get a search box |
+| `assets/js/config.js` | Link to the Apps Script web app and the public site address |
 | `assets/js/data.js` | Google Apps Script adapter and shared preview data |
 | `assets/js/workflow.js` | Shared phone, order, loyalty, stamp card, and wheel rules |
 | `apps-script/` | Sheets-backed server and manifest |
@@ -113,8 +131,6 @@ The same Apps Script project uses a single script lock for order, points and acc
 ## Storefront styling
 
 **Type and icons.** Every page uses Montserrat from Google Fonts. Icons come from [Phosphor Icons](https://phosphoricons.com) (MIT license), bold weight, with filled versions for the stamps, the star and the map pin. They are SVG masks in `assets/css/icons.css`, painted in the text color, so they stay sharp at any size. Markup keeps short names such as `<i class="bi bi-bag">`. To add or change an icon, edit the list in `scripts/build-icons.mjs`. Then, in an empty folder outside the repo, run `npm pack @phosphor-icons/core` and unpack the archive with `tar -xzf`. Back in the repo, run `node scripts/build-icons.mjs <that folder>/package/assets`.
-
-The Apps Script build inlines `icons.css` with the other styles.
 
 The storefront uses illustrative café photography generated with the built-in ImageGen tool. Each scene features items from the catalog. Staff manage individual product photos in the admin catalog.
 

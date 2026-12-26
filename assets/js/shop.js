@@ -59,6 +59,7 @@
     },
     'setup-code': input => /^[a-f\d]{10}$/i.test(input.value.trim()) ? '' : 'Enter the 10-character code from the cashier.',
     'customer-password': input => {
+      if (data.pinSignIn) return /^\d{6}$/.test(BARRAK.phoneText(input.value)) ? '' : 'Enter your 6-digit PIN.';
       if (!input.value.trim()) return 'Enter your password.';
       const length = Array.from(input.value.normalize('NFC')).length;
       return length > 128 || (signInMode !== 'sign-in' && length < 15) ? 'Use 15 to 128 characters.' : '';
@@ -448,7 +449,7 @@
     signInButton.disabled = true;
     signInButton.textContent = 'Signing in…';
     try {
-      const details = { phone: phone.number(), password: byId('customer-password').value };
+      const details = { phone: phone.number(), password: data.pinSignIn ? BARRAK.phoneText(byId('customer-password').value) : byId('customer-password').value };
       const profile = signInMode === 'sign-in' ? await data.signInCustomer(details) : await data.activateCustomerAccount({
         ...details, mode: signInMode, code: byId('setup-code').value,
         firstName: byId('first-name').value, lastName: byId('last-name').value
@@ -473,7 +474,7 @@
 
   function signInLabel() {
     if (signInMode === 'create') return 'Create account';
-    if (signInMode === 'reset') return 'Save new password';
+    if (signInMode === 'reset') return data.pinSignIn ? 'Save new PIN' : 'Save new password';
     return data.live ? 'Sign in' : 'Continue';
   }
 
@@ -481,17 +482,20 @@
     signInMode = mode;
     const creating = mode === 'create';
     const resetting = mode === 'reset';
-    const usingCode = data.live && mode !== 'sign-in';
+    const choosing = data.live && mode !== 'sign-in';
+    const usingCode = choosing && (resetting || !data.pinSignIn);
+    const secret = data.pinSignIn ? 'PIN' : 'password';
     byId('sign-in-profile').hidden = byId('sign-in-profile').disabled = !creating;
     byId('sign-in-setup').hidden = byId('setup-code').disabled = !usingCode;
     byId('sign-in-password-field').hidden = byId('customer-password').disabled = !data.live;
-    byId('customer-password-help').hidden = !usingCode;
-    byId('customer-password').autocomplete = usingCode ? 'new-password' : 'current-password';
+    byId('customer-password-help').hidden = !choosing;
+    byId('customer-password').autocomplete = choosing ? 'new-password' : 'current-password';
     byId('customer-password').value = byId('setup-code').value = '';
     byId('first-name').value = byId('last-name').value = '';
-    byId('sign-in-title').textContent = creating ? 'Create your account' : resetting ? 'Reset your password' : 'Sign in';
+    byId('sign-in-title').textContent = creating ? 'Create your account' : resetting ? `Reset your ${secret}` : 'Sign in';
     byId('sign-in-intro').textContent = usingCode ? 'Enter the one-time code the cashier gave you for this phone number.'
-      : creating ? 'Save your name for this phone number.' : data.live ? 'Use your phone number and password to find your orders and rewards.'
+      : creating ? (data.live ? 'Enter your name and choose a PIN to collect stamps and points.' : 'Save your name for this phone number.')
+      : data.live ? `Use your phone number and ${secret} to find your orders and rewards.`
         : 'Enter your phone number to continue in this browser preview.';
     byId('create-account').hidden = byId('reset-password').hidden = !data.live || mode !== 'sign-in';
     byId('back-to-sign-in').hidden = mode === 'sign-in';
@@ -981,10 +985,17 @@
     byId('sign-in-visit').querySelector('.bi').className = 'bi bi-gift';
   }
   if (data.live) {
-    window.setInterval(refreshActivity, 8000);
+    window.setInterval(refreshActivity, data.refreshEvery);
     window.setInterval(() => { if (!document.hidden && !submittingOrder) load(); }, 30000);
     window.addEventListener('focus', refreshActivity);
     document.addEventListener('visibilitychange', refreshActivity);
+  }
+  if (data.pinSignIn) {
+    byId('customer-password-label').textContent = 'PIN';
+    byId('customer-password-help').textContent = 'Choose 6 digits you will remember.';
+    byId('reset-password').textContent = 'Forgot PIN?';
+    byId('customer-password').inputMode = 'numeric';
+    byId('customer-password').maxLength = 6;
   }
   setSignInMode('sign-in');
   // The sign-in screen stays invisible until it is final, so its reveal plays once and nothing moves

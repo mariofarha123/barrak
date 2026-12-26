@@ -18,7 +18,7 @@ const pagePolicy = [
   "style-src-attr 'unsafe-inline'",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self'"
+  "connect-src 'self' https://script.google.com https://script.googleusercontent.com"
 ].join('; ');
 const types = {
   '.html': 'text/html; charset=utf-8',

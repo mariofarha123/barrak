@@ -257,7 +257,7 @@ const barrakWheelAdmin = (() => {
   function renderLink() {
     const link = byId('wheel-link');
     if (link.value) return;
-    const url = new URL('../', location.href);
+    const url = data.siteUrl();
     url.searchParams.set('spin', '1');
     link.value = url.href;
     if (typeof window.qrcode === 'function') {

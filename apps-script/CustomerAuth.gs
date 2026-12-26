@@ -35,27 +35,32 @@ function activateCustomerAccount_(request) {
       cache.put(key, JSON.stringify(setup), Math.max(1, Math.ceil((setup.expiresAt - Date.now()) / 1000)));
       throw new Error(SETUP_ERROR);
     }
-    const book = openBook_();
-    const existing = findCustomer_(book, phone);
-    if (Boolean(existing?.profile.verified) !== (mode === 'reset')) throw new Error(SETUP_ERROR);
-    const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
-    customerVerifierColumn_(sheet, true);
-    let profile;
-    let write;
-    if (mode === 'reset') {
-      const { firstName, lastName } = existing.profile;
-      profile = { phone, firstName, lastName };
-      write = setCells_(sheet, existing.row, VERIFIER_COLUMN - 1, [verifier]);
-    } else {
-      profile = { phone, ...names };
-      const values = [phone, names.firstName, names.lastName, new Date(), verifier];
-      write = existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values);
-    }
-    if (mode === 'reset') cache.remove(`customer-version:${phone}`);
-    applyCommerceWrites_(book, [write]);
+    const session = saveCustomerAccount_(openBook_(), phone, mode, names, verifier);
     cache.remove(key);
-    return customerSession_(profile, verifier);
+    return session;
   });
+}
+
+// Runs inside the write lock.
+function saveCustomerAccount_(book, phone, mode, names, verifier) {
+  const existing = findCustomer_(book, phone);
+  if (Boolean(existing?.profile.verified) !== (mode === 'reset')) throw new Error(SETUP_ERROR);
+  const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
+  customerVerifierColumn_(sheet, true);
+  let profile;
+  let write;
+  if (mode === 'reset') {
+    const { firstName, lastName } = existing.profile;
+    profile = { phone, firstName, lastName };
+    write = setCells_(sheet, existing.row, VERIFIER_COLUMN - 1, [verifier]);
+  } else {
+    profile = { phone, ...names };
+    const values = [phone, names.firstName, names.lastName, new Date(), verifier];
+    write = existing ? setCells_(sheet, existing.row, 0, values) : appendCells_(sheet, values);
+  }
+  if (mode === 'reset') CacheService.getScriptCache().remove(`customer-version:${phone}`);
+  applyCommerceWrites_(book, [write]);
+  return customerSession_(profile, verifier);
 }
 
 function customerVerifierColumn_(sheet, writable) {
@@ -124,6 +129,7 @@ function getCustomerSession(token) {
 }
 
 function sessionPhone_(token) {
+  if (typeof token === 'string' && token.startsWith('c1.')) return directCustomerPhone_(token);
   const cache = CacheService.getScriptCache();
   const record = validSessionToken_(token) && cache.get(`session:${token}`);
   const session = record && record.startsWith('{') ? JSON.parse(record) : null;

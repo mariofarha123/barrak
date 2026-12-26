@@ -34,7 +34,7 @@ const barrakVisits = (() => {
     content.hidden = !program;
     if (!program) return;
     byId('visit-qr-note').textContent = 'Display it at the counter. Each customer account gets one stamp per day.';
-    const url = new URL('../', location.href);
+    const url = data.siteUrl();
     url.searchParams.set('visit', program.code);
     const link = byId('visit-qr-link');
     link.value = url.href;

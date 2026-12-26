@@ -12,10 +12,6 @@ const PHOTO_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp'
 
 function doGet(event) {
   const path = (event?.pathInfo || '').replace(/\/$/, '');
-  if (path === 'shop' && !PropertiesService.getScriptProperties().getProperty('BARRAK_GATEWAY_KEY')) {
-    return HtmlService.createHtmlOutputFromFile('Shop').setTitle('Barrak Pastry & Coffee Shop')
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
-  }
   const result = path ? { ok: false, error: 'Page not found.' } : { ok: true, service: 'Barrak' };
   return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -417,7 +413,7 @@ function requireStaff_() {
 }
 
 function openBook_() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  const id = setting_('SPREADSHEET_ID');
   if (!id) throw new Error('Set the SPREADSHEET_ID property in Apps Script to connect the catalog.');
   return SpreadsheetApp.openById(id.trim());
 }

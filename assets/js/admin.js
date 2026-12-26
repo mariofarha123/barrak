@@ -1089,8 +1089,9 @@
     const changedAccount = loyaltyCustomer?.phone !== result.phone || Boolean(loyaltyCustomer?.profile) !== Boolean(result.profile);
     loyaltyCustomer = result;
     if (changedAccount) clearCustomerSetup();
-    byId('customer-setup').hidden = !data.live;
-    byId('open-customer-setup').textContent = result.profile ? 'Reset customer password' : 'Set up customer sign-in';
+    // With PIN sign-in, customers create their own account and staff only help with a forgotten PIN.
+    byId('customer-setup').hidden = !data.live || (data.pinSignIn && !result.profile);
+    byId('open-customer-setup').textContent = !result.profile ? 'Set up customer sign-in' : data.pinSignIn ? 'Reset customer PIN' : 'Reset customer password';
     byId('customer-metadata').hidden = false;
     byId('customer-name').textContent = result.profile ? customerName(result, 'Points account') : 'No account for this number';
     byId('customer-number').textContent = result.phone;
@@ -1456,7 +1457,7 @@
       if (!matchesLookup()) return;
       clearCustomerSetup();
       const expiry = new Intl.DateTimeFormat('en', { timeStyle: 'short', timeZone: 'Asia/Beirut' }).format(new Date(expiresAt));
-      const action = profile ? 'Forgot password?' : 'Create account';
+      const action = !profile ? 'Create account' : data.pinSignIn ? 'Forgot PIN?' : 'Forgot password?';
       message('customer-setup-feedback', `Code ${code} · Expires at ${expiry}. Ask the customer to select ${action} on their phone.`);
       byId('open-customer-setup').focus();
     } catch (error) {
@@ -1947,7 +1948,7 @@
     data.onPreviewChange(refreshDashboard);
     if (data.live) {
       const refreshWhenVisible = () => { if (!document.hidden) refreshDashboard(); };
-      window.setInterval(refreshWhenVisible, 8000);
+      window.setInterval(refreshWhenVisible, data.refreshEvery);
       window.addEventListener('focus', refreshWhenVisible);
       document.addEventListener('visibilitychange', refreshWhenVisible);
     }
