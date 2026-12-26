@@ -10,7 +10,7 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
-On a fresh local server, sign in with username `admin` and temporary password `barrak123`. Choose a new password of at least 15 characters to open the dashboard. Use **Change password** in the admin header to update it later. Changing the password ends the other admin sessions. Open the admin through the Node.js server for sign-in.
+On a fresh local server, sign in with username `admin` and temporary password `barrak123`. Choose a new password of at least 8 characters to open the dashboard. Use **Change password** in the admin header to update it later. Changing the password ends the other admin sessions. Open the admin through the Node.js server for sign-in.
 
 The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). Customer sign-in and cashier phone entry resolve the number to the same international format. On the live site, customers enter their phone number and verify an SMS code. New customers then enter their first and last name once. Returning customers use their saved name and points. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
 
@@ -57,7 +57,7 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 | --- | --- |
 | `BARRAK_APPS_SCRIPT_URL` | The Apps Script web app's `/exec` URL |
 | `BARRAK_GATEWAY_KEY` | The same private value configured in Script Properties |
-| `BARRAK_STAFF_ACCESS` | Initial password for `admin` when there is no credentials file yet. Use at least 15 characters on a public site. The changed password takes precedence on later starts. |
+| `BARRAK_STAFF_ACCESS` | Initial password for `admin` when there is no credentials file yet. Minimum 8 characters. The changed password takes precedence on later starts. |
 | `BARRAK_STAFF_CREDENTIALS` | Optional path on a private persistent volume for the admin password hash. Defaults to `.barrak/staff-credentials.json` in the server account’s home directory. |
 | `BARRAK_SITE_ORIGIN` | The HTTPS website origin, without a path or trailing slash. A loopback HTTP origin works for testing. |
 | `BARRAK_HOST`, `BARRAK_PORT` | Optional listener address and port, defaulting to `127.0.0.1:3000` |

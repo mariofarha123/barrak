@@ -23,7 +23,7 @@ async function bundle(page, prefix, styles, script, pictures) {
 }
 
 await mkdir(output, { recursive: true });
-const shop = await bundle('index.html', './', 'shop.css', 'shop.js', ['barrak-logo.png']);
+const shop = await bundle('index.html', './', 'shop.css', 'shop.js', ['barrak-logo.jpg']);
 await Promise.all([
   rm(new URL('Admin.html', output), { force: true }),
   writeFile(new URL('Shop.html', output), shop),

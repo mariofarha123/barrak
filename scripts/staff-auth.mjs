@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 
 const starterPassword = 'barrak123';
+const minPasswordLength = 8;
 const sessionSeconds = 8 * 60 * 60;
 const scrypt = promisify(derive);
 const scryptOptions = { N: 2 ** 15, r: 8, p: 3, maxmem: 48 * 1024 * 1024 };
@@ -38,7 +39,7 @@ async function loadRecord(file, starter, allowStarter) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     const password = starter || (allowStarter ? starterPassword : '');
-    if (!isPassword(password) || (password !== starterPassword && password.length < 15) ||
+    if (!isPassword(password) || password.length < minPasswordLength ||
         (password === starterPassword && !allowStarter)) {
       throw new Error('Set a strong BARRAK_STAFF_ACCESS password for the first run, or provide the existing admin credentials file.');
     }
@@ -126,8 +127,8 @@ export async function createStaffAuth({ file, starter, allowStarter, secure, gat
       if (!active(token)) return { status: 401, error: 'Sign in as staff to continue.' };
       if (changingPassword || limitReached()) return { status: 429, error: 'Wait a moment before trying again.' };
       const [current, next] = args;
-      if (!isPassword(next) || next.length < 15 || next === starterPassword || next === current || next === gatewayKey) {
-        return { status: 400, error: 'Choose a different password with at least 15 characters.' };
+      if (!isPassword(next) || next.length < minPasswordLength || next === starterPassword || next === current || next === gatewayKey) {
+        return { status: 400, error: `Choose a different password with at least ${minPasswordLength} characters.` };
       }
       changingPassword = true;
       try {

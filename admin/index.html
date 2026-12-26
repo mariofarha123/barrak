@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Barrak Admin</title>
-  <link rel="icon" type="image/png" href="../assets/images/barrak-logo.png">
+  <link rel="icon" type="image/jpeg" href="../assets/images/barrak-logo.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
 <body data-page="catalog">
   <main class="staff-sign-in" id="staff-sign-in" tabindex="-1">
     <div class="staff-sign-in-card">
-      <span class="brand-mark staff-sign-in-mark"><img src="../assets/images/barrak-logo.png" alt="Barrak Pastry &amp; Coffee Shop"></span>
+      <span class="brand-mark staff-sign-in-mark"><img src="../assets/images/barrak-logo.jpg" alt="Barrak Pastry &amp; Coffee Shop"></span>
       <h1 class="section-title" id="staff-sign-in-title">Admin sign-in</h1>
       <p class="text-small text-muted-brand mb-0" id="staff-sign-in-intro">Open the admin through the Barrak server to sign in.</p>
       <a class="btn btn-brand" id="staff-local-server" href="http://127.0.0.1:3000/admin/" hidden>Open local admin</a>
@@ -32,10 +32,10 @@
         <label class="form-label" for="staff-current-password">Current password</label>
         <input class="form-control" id="staff-current-password" type="password" autocomplete="current-password" maxlength="256" required>
         <label class="form-label" for="staff-new-password">New password</label>
-        <input class="form-control" id="staff-new-password" type="password" autocomplete="new-password" minlength="15" maxlength="256" aria-describedby="staff-password-help" required>
-        <p class="text-small text-muted-brand mb-0" id="staff-password-help">Use at least 15 characters.</p>
+        <input class="form-control" id="staff-new-password" type="password" autocomplete="new-password" minlength="8" maxlength="256" aria-describedby="staff-password-help" required>
+        <p class="text-small text-muted-brand mb-0" id="staff-password-help">Use at least 8 characters.</p>
         <label class="form-label" for="staff-confirm-password">Confirm new password</label>
-        <input class="form-control" id="staff-confirm-password" type="password" autocomplete="new-password" minlength="15" maxlength="256" required>
+        <input class="form-control" id="staff-confirm-password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required>
         <p class="text-small order-message" id="staff-password-error" role="alert" hidden></p>
         <button class="btn btn-brand w-100" type="submit">Save password</button>
         <button class="btn btn-soft w-100" id="staff-password-cancel" type="button">Back to dashboard</button>
@@ -47,7 +47,7 @@
   <div class="admin-layout" hidden>
     <aside class="sidebar" id="navigation" aria-labelledby="brand-name">
       <div class="brand">
-        <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
+        <span class="brand-mark"><img src="../assets/images/barrak-logo.jpg" alt=""></span>
         <span>
           <span class="brand-name" id="brand-name">Barrak</span>
           <span class="brand-caption text-small">Staff dashboard</span>
@@ -83,7 +83,7 @@
       <header class="workspace-header">
         <div class="header-inner">
           <div class="header-title">
-            <span class="brand-mark header-mark" aria-hidden="true"><img src="../assets/images/barrak-logo.png" alt=""></span>
+            <span class="brand-mark header-mark" aria-hidden="true"><img src="../assets/images/barrak-logo.jpg" alt=""></span>
             <span class="header-brand">Barrak</span>
             <p class="breadcrumb-line text-small"><span>Admin</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="page-crumb">Catalog</strong></p>
           </div>
