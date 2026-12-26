@@ -10,6 +10,8 @@ node scripts/serve.mjs
 
 Open <http://127.0.0.1:3000/> for the customer site and <http://127.0.0.1:3000/admin/> for the staff dashboard. Open both in the same browser profile. The preview reads `data/catalog.json` and shares catalog changes, orders, points, and redemptions across both tabs. Bootstrap, Bootstrap Icons, and the theme fonts load from their CDNs.
 
+On a fresh local server, sign in with username `admin` and temporary password `barrak123`. Choose a new password of at least 15 characters to open the dashboard. Use **Change password** in the admin header to update it later. Changing the password ends the other admin sessions. Open the admin through the Node.js server for sign-in.
+
 The preview stores orders, accounts and points in one browser profile. The country selector defaults to Lebanon (+961). Customer sign-in and cashier phone entry resolve the number to the same international format. On the live site, customers enter their phone number and verify an SMS code. New customers then enter their first and last name once. Returning customers use their saved name and points. [Lebanon numbering plan](https://www.ituob.org/issues/1213-en/)
 
 ## Order and loyalty flow
@@ -19,7 +21,7 @@ The preview stores orders, accounts and points in one browser profile. The count
 | Phone order | The customer signs in with their phone and places a pickup order. **Orders** shows it as **New** with the customer's name, phone, and items. Staff choose **Start preparing**, then **Mark ready**. The customer can follow progress in **My orders**. Staff choose **Mark collected** after handing over the paid order. |
 | Pickup changes | Staff open **Orders → View → Edit order** to add or remove items or change quantities before collection. Saving updates the customer’s order and pending points. Changes to a ready pickup move it back to **Preparing**. |
 | Counter sale | In **Catalog**, the cashier adds items and chooses **Complete sale** after payment. The saved sale then offers **Add points**. Enter a phone number and choose **Credit points**, or skip it. Staff can reopen a completed sale without a phone in **Orders** and add points later. Points go only to a number that has a customer account, meaning the customer signed up on the website with that number. Otherwise the dashboard shows **No account for this number** and credits nothing. |
-| One-off item | The cashier chooses **One-off item** in **Current order** and enters a name, optional details, a USD unit price, and a quantity. The item lives on that counter sale. **Current order** shows the total in USD and LBP, and the item earns points like any other item. |
+| One-off item | The cashier chooses **One-off item** in **Current order** and enters a name and USD selling price, with an optional photo and details. It adds one to the sale. The cashier can adjust the order count in **Current order**. The photo stays in the staff order details. |
 | Points redemption | The customer gives their phone number at the counter. In **Customers**, the cashier looks up the number, enters the points agreed with the customer, and confirms **Redeem points** when handing over the gift. The system records the point deduction and a redemption reference. The cashier handles the gift in person. The customer sees the same reference under **My orders**. |
 
 Customers open **My orders** from the site header: pickups in progress show a Received → Preparing → Ready → Collected tracker above the order history. Staff can look up a phone number in **Customers** to see that number’s order history alongside its points balance. Both views let you load older entries.
@@ -40,7 +42,7 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 2. Run `node scripts/build-apps-script.mjs`. In the converted workbook, open **Extensions → Apps Script** and upload the generated files from `dist/apps-script/`. Include the manifest and enable the advanced Sheets service. Enable the Sheets API for the Cloud project if you use a standard Cloud project. [Apps Script advanced services](https://developers.google.com/apps-script/guides/services/advanced)
 3. Set the script properties below under **Project Settings → Script Properties**. Configure Twilio Verify with six-digit SMS codes, Fraud Guard, and delivery to the countries you serve. Test delivery to a real Lebanese phone before rollout. [Twilio Verify SMS](https://www.twilio.com/docs/verify/sms) · [Twilio Verify geographic permissions](https://www.twilio.com/docs/verify/verify-geo-permissions)
 4. Deploy the script as a web app executed as **Me**, available to **Anyone** where your Workspace permits it. Use its `/exec` URL for the website server. With the gateway key configured, the script serves the JSON data API. Staff use `/admin/` and customers use `/` on the website. [Apps Script Web Apps](https://developers.google.com/apps-script/guides/web)
-5. Run `node scripts/serve.mjs` on a Node.js host with HTTPS and these server-only environment variables. GitHub Pages and the local server without these settings provide a browser preview.
+5. Run `node scripts/serve.mjs` on a Node.js host with HTTPS and these server-only environment variables. The local Node.js server can also run the admin with browser preview data.
 
 | Script property | Value |
 | --- | --- |
@@ -55,11 +57,15 @@ Only available points can be redeemed. The cashier can reopen the same phone loo
 | --- | --- |
 | `BARRAK_APPS_SCRIPT_URL` | The Apps Script web app's `/exec` URL |
 | `BARRAK_GATEWAY_KEY` | The same private value configured in Script Properties |
-| `BARRAK_STAFF_ACCESS` | A separate, long random access code for the cashier sign-in |
+| `BARRAK_STAFF_ACCESS` | Initial password for `admin` when there is no credentials file yet. Use at least 15 characters on a public site. The changed password takes precedence on later starts. |
+| `BARRAK_STAFF_CREDENTIALS` | Optional path on a private persistent volume for the admin password hash. Defaults to `.barrak/staff-credentials.json` in the server account’s home directory. |
 | `BARRAK_SITE_ORIGIN` | The HTTPS website origin, without a path or trailing slash. A loopback HTTP origin works for testing. |
 | `BARRAK_HOST`, `BARRAK_PORT` | Optional listener address and port, defaulting to `127.0.0.1:3000` |
+| `BARRAK_TRUSTED_PROXY` | Optional IP address of the direct reverse proxy. Configure it only when that proxy appends the client address to `X-Forwarded-For` and the app is protected from direct internet access. |
 
 The website forwards requests to Apps Script using the server-only key. Cashiers sign in on the website. Customers verify their phone by SMS. The points balance and pickup history stay with the phone number in Sheets after sessions expire. The open storefront, staff pickup queue, and open customer lookup refresh about every eight seconds and on return to the page. The lookup and storefront show available points and pending pickup points separately.
+
+On the public host, redirect HTTP to HTTPS at the reverse proxy and keep the Node.js listener behind it. The app checks the website origin and requires the right session for protected calls. It also limits requests and verification attempts. Enable Twilio Fraud Guard and allow SMS delivery only to the countries the shop serves. Test sign-in and photo uploads through the real domain before rollout. [Twilio Fraud Guard](https://www.twilio.com/docs/verify/preventing-toll-fraud/sms-fraud-guard)
 
 The customer menu and cashier catalog use the `Buy` column in `Merged Items` for USD selling prices. The customer menu shows USD only. Staff can save a shared LBP-per-USD rate in **Exchange rate**, and the cashier catalog shows each item's LBP equivalent at that rate. Google Sheets stores it in the **Exchange Rate** tab. Before the first save, each item uses its `BlackRate` from `Merged Items`. The browser preview saves rate changes in the current browser profile.
 
@@ -115,12 +121,12 @@ The storefront uses illustrative café photography generated with the built-in I
 
 ### Espresso and basbousa
 
-`assets/images/barrak-espresso-basbousa.jpg` was the sign-in photograph. The sign-in page now uses the plain brand green with the logo, so the photo is no longer shown or bundled.
+The sign-in page uses a plain brand-green background with the Barrak logo. The espresso and basbousa photo was used in an earlier design.
 
 > Use case: photorealistic-natural. A single professional 3:2 landscape editorial food photograph for the sign-in page of Barrak, a Lebanese pastry and coffee shop. Show two actual menu items: a single espresso in a small white ceramic demitasse on a deep burgundy saucer, and a thick, warm golden square of Lebanese basbousa semolina cake with a single blanched almond on top on a small warm-white plate. The cups and plates should be physically plausible and precisely styled. On a light honey-toned wood café table near the window, with warm daylight and a softly blurred muted sage café wall. Place the espresso slightly behind and left of the basbousa. Use natural product scale and enough room on all sides for a centered website crop. Restrained, independent coffee shop editorial photography with natural cake texture and direct focus on the food. Keep the tabletop free of unnecessary props. No hands, printed text, lettering, logos, product packaging, montage, or graphic overlays.
 
 ### Knefe and espresso
 
-`assets/images/barrak-knefe-espresso.jpg` is the signed-in storefront photograph.
+The knefe and espresso photo was used in an earlier signed-in storefront design.
 
 > Use case: photorealistic-natural. One landscape 3:2 editorial food photograph for Barrak's Lebanese café storefront, a close but tidy view of an actual menu item called knefe. On a plain off-white ceramic plate is one portion of Lebanese knefe, with golden fine semolina crust and a visible warm white cheese layer. A few finely chopped pistachios sit on the crust. A white espresso demitasse on a subdued sage saucer sits farther back to the right, softly out of focus. Warm honey-toned wood café table, natural side window light, subdued burgundy upholstery in the far background. Place the food near the center of the frame so a centered landscape crop keeps the plate and cup. Render realistic crumbs, simple dishware and soft shadows. Understated professional coffee shop editorial photography. No hands, extra desserts, bunches of garnish, printed text, logos, signage, montage, or graphic overlays.

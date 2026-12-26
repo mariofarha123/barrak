@@ -218,6 +218,11 @@ const BARRAK = (() => {
     return lines.reduce((total, line) => total + line.quantity, 0) * pointsPerItem;
   }
 
+  function customerOrder(order) {
+    if (!order.lines.some(line => line.photoRef)) return order;
+    return { ...order, lines: order.lines.map(({ photoRef, ...line }) => line) };
+  }
+
   function revisePickupOrder(order, items, request, exchangeRate) {
     if (!pickupEditable(order)) throw new Error('Only active pickup orders can be edited.');
     const lines = orderLines(items, request?.lines, { exchangeRate, previous: order.lines });
@@ -503,7 +508,7 @@ const BARRAK = (() => {
   return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone, orderActive, nextStatus, pickupEditable,
     orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, hasPrice, catalogPrice, editCatalogPrice, catalogRate,
     catalogName, catalogChanges, catalogHidden, catalogNotes, customerNames,
-    orderLines, customItem, customPrice, earnedPoints, revisePickupOrder,
+    orderLines, customItem, customPrice, earnedPoints, customerOrder, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
     visitProgram, visitProgress, visitGift, visitCustomers,
     maxWheelSlices, wheelSetup, saveWheel, newWheelRound, wheelWins, pickWheelSlice, wheelCode, wheelCodeText, spinWheel,

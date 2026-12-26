@@ -8,28 +8,43 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
   <link rel="stylesheet" href="../assets/css/theme.css">
   <link rel="stylesheet" href="../assets/css/icons.css">
   <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
 <body data-page="catalog">
-  <main class="staff-sign-in" id="staff-sign-in" hidden>
+  <main class="staff-sign-in" id="staff-sign-in" tabindex="-1">
     <div class="staff-sign-in-card">
       <span class="brand-mark staff-sign-in-mark"><img src="../assets/images/barrak-logo.png" alt="Barrak Pastry &amp; Coffee Shop"></span>
-      <h1 class="section-title">Staff sign-in</h1>
-      <p class="text-small text-muted-brand mb-0">Enter the staff access code to open the dashboard.</p>
-      <form id="staff-sign-in-form">
-        <label class="form-label" for="staff-access-code">Staff access code</label>
-        <input class="form-control" id="staff-access-code" type="password" autocomplete="current-password" maxlength="256" required>
+      <h1 class="section-title" id="staff-sign-in-title">Admin sign-in</h1>
+      <p class="text-small text-muted-brand mb-0" id="staff-sign-in-intro">Open the admin through the Barrak server to sign in.</p>
+      <a class="btn btn-brand" id="staff-local-server" href="http://127.0.0.1:3000/admin/" hidden>Open local admin</a>
+      <form id="staff-sign-in-form" hidden>
+        <label class="form-label" for="staff-username">Username</label>
+        <input class="form-control" id="staff-username" name="username" autocomplete="username" value="admin" maxlength="64" required>
+        <label class="form-label" for="staff-access-code">Password</label>
+        <input class="form-control" id="staff-access-code" name="password" type="password" autocomplete="current-password" maxlength="256" required>
         <p class="text-small order-message" id="staff-sign-in-error" role="alert" hidden></p>
         <button class="btn btn-brand w-100" type="submit">Sign in</button>
       </form>
+      <form id="staff-password-form" hidden>
+        <label class="form-label" for="staff-current-password">Current password</label>
+        <input class="form-control" id="staff-current-password" type="password" autocomplete="current-password" maxlength="256" required>
+        <label class="form-label" for="staff-new-password">New password</label>
+        <input class="form-control" id="staff-new-password" type="password" autocomplete="new-password" minlength="15" maxlength="256" aria-describedby="staff-password-help" required>
+        <p class="text-small text-muted-brand mb-0" id="staff-password-help">Use at least 15 characters.</p>
+        <label class="form-label" for="staff-confirm-password">Confirm new password</label>
+        <input class="form-control" id="staff-confirm-password" type="password" autocomplete="new-password" minlength="15" maxlength="256" required>
+        <p class="text-small order-message" id="staff-password-error" role="alert" hidden></p>
+        <button class="btn btn-brand w-100" type="submit">Save password</button>
+        <button class="btn btn-soft w-100" id="staff-password-cancel" type="button">Back to dashboard</button>
+      </form>
     </div>
   </main>
-  <a class="visually-hidden-focusable skip-link" href="#main-content">Skip to content</a>
+  <a class="visually-hidden-focusable skip-link" id="admin-skip-link" href="#staff-sign-in">Skip to content</a>
 
-  <div class="admin-layout">
+  <div class="admin-layout" hidden>
     <aside class="sidebar" id="navigation" aria-labelledby="brand-name">
       <div class="brand">
         <span class="brand-mark"><img src="../assets/images/barrak-logo.png" alt=""></span>
@@ -74,6 +89,9 @@
           </div>
           <div class="header-actions">
             <span class="source-label text-small" id="source-label"><i class="bi bi-database" aria-hidden="true"></i><span id="source-name">Loading data</span></span>
+            <button class="btn btn-soft header-sign-out" id="staff-change-password" type="button" aria-label="Change password" title="Change password" hidden>
+              <i class="bi bi-person" aria-hidden="true"></i><span class="header-action-label">Change password</span>
+            </button>
             <button class="btn btn-soft header-sign-out" id="staff-sign-out" type="button" aria-label="Sign out" hidden>
               <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span class="header-action-label">Sign out</span>
             </button>
@@ -546,25 +564,22 @@
             <label class="form-label" for="custom-item-details">Details <span class="text-muted-brand fw-normal">(optional)</span></label>
             <textarea class="form-control" id="custom-item-details" rows="2" maxlength="200" placeholder="Chocolate, 2 kg, “Happy Birthday Rana”"></textarea>
           </div>
-          <div class="custom-item-numbers">
-            <div>
-              <label class="form-label" for="custom-item-price">Price each</label>
-              <div class="input-group">
-                <span class="input-group-text">USD</span>
-                <input class="form-control" id="custom-item-price" type="number" inputmode="decimal" min="0.01" max="100000" step="0.01" placeholder="0.00" aria-describedby="custom-item-lbp" required>
-              </div>
-              <p class="text-small text-muted-brand mt-1 mb-0" id="custom-item-lbp"></p>
+          <div class="mb-3">
+            <label class="form-label" for="custom-item-price">Selling price</label>
+            <div class="input-group">
+              <span class="input-group-text">USD</span>
+              <input class="form-control" id="custom-item-price" type="number" inputmode="decimal" min="0.01" max="100000" step="0.01" placeholder="0.00" aria-describedby="custom-item-lbp" required>
             </div>
-            <div>
-              <label class="form-label" for="custom-item-quantity">Quantity</label>
-              <input class="form-control" id="custom-item-quantity" type="number" inputmode="numeric" min="1" max="99" step="1" value="1" required>
-            </div>
+            <p class="text-small text-muted-brand mt-1 mb-0" id="custom-item-lbp"></p>
           </div>
+          <label class="form-label" for="custom-item-photo">Item photo <span class="text-muted-brand fw-normal">(optional)</span></label>
+          <input class="form-control" id="custom-item-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="custom-item-photo-help">
+          <p class="text-small text-muted-brand mt-2 mb-0" id="custom-item-photo-help">Choose a JPEG, PNG, or WebP file up to 15 MB. Staff can see it in the order details.</p>
           <p class="text-small order-message mt-2" id="custom-item-error" role="alert" hidden></p>
         </div>
         <div class="modal-footer">
           <button class="btn btn-soft" type="button" data-bs-dismiss="modal">Cancel</button>
-          <button class="btn btn-brand" type="submit">Add to sale</button>
+          <button class="btn btn-brand" id="save-custom-item" type="submit">Add to sale</button>
         </div>
       </form>
     </div>
@@ -833,7 +848,7 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.19/bundle/libphonenumber-min.js" integrity="sha384-AVZdq9w31r15oPXFH/t9/M3oJM90Zw/0woqKEoaYgq3vmLBLmnghdNNmU6fKwxbp" crossorigin="anonymous"></script>
   <script src="../assets/js/workflow.js"></script>
   <script src="../assets/js/select.js"></script>

@@ -1,4 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { isIP } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createStaffAuth } from './staff-auth.mjs';
 
 const customerSessionMethods = new Set([
   'getCustomerSession', 'endCustomerSession', 'getCustomerDashboard',
@@ -14,31 +18,67 @@ const staffMethods = new Set([
   'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize'
 ]);
 const maxBody = 2300000;
-const staffSessionSeconds = 8 * 60 * 60;
+const maxStandardBody = 65536;
+const uploadMethods = new Set(['createItem', 'saveItemPhoto', 'saveCatalogItem', 'saveVisitQr', 'completeCounterSale']);
+const staffAuthMethods = new Set(['staffSession', 'signInStaff', 'signOutStaff', 'changeStaffPassword']);
 const digest = value => createHash('sha256').update(value).digest();
 
-export function createWebsiteApi(env) {
+function minuteLimit(max, maxBuckets = 4096) {
+  let minute = -1;
+  const buckets = new Map();
+  return (key, now) => {
+    const window = Math.floor(now / 60000);
+    if (minute !== window) {
+      buckets.clear();
+      minute = window;
+    }
+    const count = buckets.get(key) || 0;
+    if (count >= max || (!count && buckets.size >= maxBuckets)) return false;
+    buckets.set(key, count + 1);
+    return true;
+  };
+}
+
+function normalizedIp(value) {
+  const address = value?.trim().replace(/^::ffff:/i, '');
+  return isIP(address) ? address : '';
+}
+
+export async function createWebsiteApi(env, { host = '127.0.0.1', port = 3000 } = {}) {
   const { BARRAK_APPS_SCRIPT_URL: endpoint, BARRAK_GATEWAY_KEY: key,
-    BARRAK_STAFF_ACCESS: password, BARRAK_SITE_ORIGIN: origin } = env;
-  if (![endpoint, key, password, origin].some(Boolean)) return null;
-
-  const site = new URL(origin || 'invalid:');
-  const local = site.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(site.hostname);
-  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(endpoint || '') ||
-      (key?.length || 0) < 32 || (password?.length || 0) < 16 ||
-      key === password || site.origin !== origin || (!local && site.protocol !== 'https:')) {
-    throw new Error('Set BARRAK_APPS_SCRIPT_URL, BARRAK_GATEWAY_KEY, BARRAK_STAFF_ACCESS and BARRAK_SITE_ORIGIN for live mode.');
+    BARRAK_STAFF_ACCESS: starter, BARRAK_SITE_ORIGIN: origin, BARRAK_STAFF_CREDENTIALS: staffFile,
+    BARRAK_TRUSTED_PROXY: trustedProxy } = env;
+  const live = [endpoint, key, origin].some(Boolean);
+  const loopback = ['127.0.0.1', 'localhost', '::1'].includes(host);
+  const previewOrigins = ['127.0.0.1', 'localhost', '[::1]'].map(address => new URL(`http://${address}:${port}`).origin);
+  const site = live ? new URL(origin || 'invalid:') : null;
+  const local = !site || (site.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(site.hostname));
+  if (live && (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(endpoint || '') ||
+      (key?.length || 0) < 32 || key.length > 256 || key !== key.trim() || key === starter ||
+      site.origin !== origin || (!local && site.protocol !== 'https:'))) {
+    throw new Error('Set BARRAK_APPS_SCRIPT_URL, BARRAK_GATEWAY_KEY and BARRAK_SITE_ORIGIN for live mode.');
   }
-  const sessions = new Map();
+  if (local && !loopback) throw new Error('Use a loopback host for HTTP preview, or configure an HTTPS website origin.');
+  const proxy = normalizedIp(trustedProxy);
+  if (trustedProxy && !proxy) throw new Error('BARRAK_TRUSTED_PROXY must be the direct reverse proxy’s IP address.');
+  const staffAuth = await createStaffAuth({
+    file: staffFile || join(homedir(), '.barrak', 'staff-credentials.json'),
+    starter, allowStarter: local, secure: !local, gatewayKey: key
+  });
   const secure = local ? '' : '; Secure';
-  const expectedPassword = digest(password);
-  let loginWindow = 0;
-  let loginAttempts = 0;
-  let smsWindow = 0;
-  let smsRequests = 0;
+  const requestLimit = minuteLimit(600);
+  const staffLoginLimit = minuteLimit(8);
+  const smsLimit = minuteLimit(6);
+  const globalSmsLimit = minuteLimit(30);
+  const verificationLimit = minuteLimit(30);
 
-  function cookie(token, age) {
-    return `barrak_staff=${token}; Path=/api/barrak; HttpOnly; SameSite=Strict; Max-Age=${age}${secure}`;
+  function clientAddress(request) {
+    const peer = normalizedIp(request.socket.remoteAddress);
+    if (proxy && peer === proxy) {
+      const value = request.headers['x-forwarded-for'];
+      if (typeof value === 'string') return normalizedIp(value.split(',').at(-1)) || peer;
+    }
+    return peer || 'unknown';
   }
 
   function customerCookie(token, age) {
@@ -53,19 +93,42 @@ export function createWebsiteApi(env) {
     }).end(JSON.stringify(body));
   }
 
-  return async function websiteApi(request, response) {
-    if (request.method !== 'POST' || request.headers.origin !== origin ||
-        request.headers['content-type'] !== 'application/json') {
+  function busy(response, error) {
+    response.setHeader('Retry-After', '60');
+    return reply(response, 429, { error });
+  }
+
+  async function handle(request, response) {
+    const correctOrigin = live ? request.headers.origin === origin : previewOrigins.includes(request.headers.origin);
+    if (request.method !== 'POST') {
+      response.setHeader('Allow', 'POST');
+      return reply(response, 405, { error: 'This request is unavailable.' });
+    }
+    if (!correctOrigin) {
       return reply(response, 403, { error: 'This request is unavailable.' });
+    }
+    if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      return reply(response, 415, { error: 'Send this request as JSON.' });
+    }
+    const now = Date.now();
+    const address = clientAddress(request);
+    if (!requestLimit(address, now)) return busy(response, 'Too many requests. Try again in a minute.');
+    if (Number(request.headers['content-length']) > maxBody) {
+      response.setHeader('Connection', 'close');
+      return reply(response, 413, { error: 'The request is too large.' });
     }
 
     let payload;
+    let size = 0;
     try {
-      let size = 0;
       const chunks = [];
-      for await (const chunk of request) {
+      // Keep the stream open long enough to send a 413 on an oversized chunked body.
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
         size += chunk.length;
-        if (size > maxBody) return reply(response, 413, { error: 'The request is too large.' });
+        if (size > maxBody) {
+          response.setHeader('Connection', 'close');
+          return reply(response, 413, { error: 'The request is too large.' });
+        }
         chunks.push(chunk);
       }
       payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -73,55 +136,49 @@ export function createWebsiteApi(env) {
       return reply(response, 400, { error: 'Invalid request.' });
     }
     const { method, args } = payload || {};
-    if (!Array.isArray(args)) return reply(response, 400, { error: 'Invalid request.' });
-    const token = /(?:^|;\s*)barrak_staff=([a-f0-9]{64})(?:;|$)/.exec(request.headers.cookie || '')?.[1];
-    const now = Date.now();
-    const staffSession = !!token && sessions.get(token) > now;
-
-    if (method === 'staffSession') return reply(response, 200, { result: staffSession });
-    if (method === 'signOutStaff') {
-      sessions.delete(token);
-      response.setHeader('Set-Cookie', cookie('', 0));
-      return reply(response, 200, { result: true });
+    if (typeof method !== 'string' || !Array.isArray(args) || args.length > 8) {
+      return reply(response, 400, { error: 'Invalid request.' });
     }
-    if (method === 'signInStaff') {
-      if (now - loginWindow > 60000) {
-        loginWindow = now;
-        loginAttempts = 0;
+    if (size > maxStandardBody && !uploadMethods.has(method)) return reply(response, 413, { error: 'The request is too large.' });
+    if (staffAuthMethods.has(method)) {
+      if ((method === 'signInStaff' || method === 'changeStaffPassword') && !staffLoginLimit(address, now)) {
+        return busy(response, 'Wait a minute before trying again.');
       }
-      if (loginAttempts >= 12) return reply(response, 429, { error: 'Wait a minute before trying again.' });
-      if (typeof args[0] !== 'string' || args[0].length > 256 || !timingSafeEqual(digest(args[0]), expectedPassword)) {
-        loginAttempts += 1;
-        return reply(response, 403, { error: 'The staff access code is incorrect.' });
+      try {
+        const auth = await staffAuth.request(method, args, request.headers.cookie);
+        if (auth.cookie) response.setHeader('Set-Cookie', auth.cookie);
+        if (auth.status === 429) return busy(response, auth.error);
+        return reply(response, auth.status ?? 200, auth.error ? { error: auth.error } : { result: auth.result });
+      } catch {
+        return reply(response, 503, { error: 'Admin sign-in is temporarily unavailable. Try again shortly.' });
       }
-      for (const [id, expires] of sessions) if (expires <= now) sessions.delete(id);
-      sessions.delete(token);
-      const id = randomBytes(32).toString('hex');
-      sessions.set(id, now + staffSessionSeconds * 1000);
-      response.setHeader('Set-Cookie', cookie(id, staffSessionSeconds));
-      return reply(response, 200, { result: true });
     }
 
     const staff = staffMethods.has(method);
-    if (staff && !staffSession) return reply(response, 401, { error: 'Sign in as staff to continue.' });
+    if (staff && !staffAuth.allowed(request.headers.cookie)) return reply(response, 401, { error: 'Sign in as staff to continue.' });
+    if (!live) return reply(response, 404, { error: 'This action requires a Google Sheets connection.' });
     if (!staff && !customerMethods.has(method)) return reply(response, 404, { error: 'This action is unavailable.' });
     const customerToken = /(?:^|;\s*)barrak_customer=([a-f0-9-]{72})(?:;|$)/i.exec(request.headers.cookie || '')?.[1];
     const customerSessionId = customerToken && digest(customerToken).toString('hex');
     if (method === 'getCustomerSession' && !customerToken) return reply(response, 200, { result: null });
-    if (customerSessionMethods.has(method) && customerToken) {
+    if (customerSessionMethods.has(method)) {
+      if (!customerToken) {
+        if (method === 'endCustomerSession') return reply(response, 200, { result: null });
+        return reply(response, 401, { error: 'Your session expired. Sign in again.' });
+      }
       if (method !== 'getCustomerSession' && args[0] !== customerSessionId) {
-        return reply(response, 200, { error: 'Your session expired. Sign in again.' });
+        return reply(response, 401, { error: 'Your session expired. Sign in again.' });
       }
       args[0] = customerToken;
       if (method === 'endCustomerSession') response.setHeader('Set-Cookie', customerCookie('', 0));
     }
     if (method === 'sendCustomerCode') {
-      if (now - smsWindow > 60000) {
-        smsWindow = now;
-        smsRequests = 0;
+      if (!smsLimit(address, now) || !globalSmsLimit('sms', now)) {
+        return busy(response, 'SMS sign-in is busy. Try again in a minute.');
       }
-      if (smsRequests >= 30) return reply(response, 429, { error: 'SMS sign-in is busy. Try again in a minute.' });
-      smsRequests += 1;
+    }
+    if ((method === 'verifyCustomerCode' || method === 'completeCustomerRegistration') && !verificationLimit(address, now)) {
+      return busy(response, 'Too many sign-in attempts. Try again in a minute.');
     }
 
     try {
@@ -153,13 +210,18 @@ export function createWebsiteApi(env) {
         response.setHeader('Set-Cookie', customerCookie(token, 21600));
         return reply(response, 200, { result: { id: digest(token).toString('hex'), profile } });
       }
+      if (customerSessionMethods.has(method) && body.error === 'Your session expired. Sign in again.') {
+        response.setHeader('Set-Cookie', customerCookie('', 0));
+        if (method === 'getCustomerSession') return reply(response, 200, { result: null });
+        return reply(response, 401, { error: body.error });
+      }
       if (method === 'getCustomerSession') {
-        if (body.error === 'Your session expired. Sign in again.') return reply(response, 200, { result: null });
         if (body.result) return reply(response, 200, { result: { id: customerSessionId, profile: body.result } });
       }
       return reply(response, 200, body);
     } catch {
       return reply(response, 502, { error: 'The shop connection is temporarily unavailable. Try again.' });
     }
-  };
+  }
+  return { live, https: !local, handle };
 }

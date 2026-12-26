@@ -1,4 +1,5 @@
 const VERIFICATION_SECONDS = 600;
+const MAX_VERIFICATION_ATTEMPTS = 5;
 const SESSION_SECONDS = 21600;
 
 function sendCustomerCode(details) {
@@ -14,7 +15,8 @@ function sendCustomerCode(details) {
   if (verification?.status !== 'pending' || !verification.sid) throw new Error('Could not send a code. Try again shortly.');
 
   const challenge = Utilities.getUuid();
-  cache.put(`challenge:${challenge}`, JSON.stringify({ phone, names, sid: verification.sid }), VERIFICATION_SECONDS);
+  const expiresAt = Date.now() + VERIFICATION_SECONDS * 1000;
+  cache.put(`challenge:${challenge}`, JSON.stringify({ phone, names, sid: verification.sid, expiresAt }), VERIFICATION_SECONDS);
   return { challenge, phone };
 }
 
@@ -22,17 +24,28 @@ function verifyCustomerCode(challenge, code) {
   const id = recordId_(challenge);
   if (!/^\d{6}$/.test(text_(code))) throw new Error('Enter the six-digit code from the SMS.');
   const cache = CacheService.getScriptCache();
-  const pending = JSON.parse(cache.get(`challenge:${id}`));
-  if (!pending) throw new Error('The code expired. Request a new code.');
+  const key = `challenge:${id}`;
+  const pending = withWriteLock_(() => {
+    const record = JSON.parse(cache.get(key));
+    const now = Date.now();
+    if (!record || (record.expiresAt && record.expiresAt <= now)) throw new Error('The code expired. Request a new code.');
+    if ((record.attempts || 0) >= MAX_VERIFICATION_ATTEMPTS) throw new Error('Too many code attempts. Request a new code.');
+    if (!record.expiresAt) record.expiresAt = now + VERIFICATION_SECONDS * 1000;
+    record.attempts = (record.attempts || 0) + 1;
+    cache.put(key, JSON.stringify(record), Math.ceil((record.expiresAt - now) / 1000));
+    return record;
+  });
   const verification = verifyRequest_('VerificationCheck', { VerificationSid: pending.sid, Code: text_(code) });
   if (verification?.status !== 'approved' || verification.to !== pending.phone) {
     throw new Error('That code could not be verified. Try again or request a new code.');
   }
-  cache.remove(`challenge:${id}`);
   const { phone } = pending;
   const profile = withWriteLock_(() => {
+    if (!cache.get(key) || pending.expiresAt <= Date.now()) throw new Error('The code expired. Request a new code.');
     const names = pending.names || (pending.firstName && BARRAK.customerNames(pending));
-    return verifiedCustomer_(openBook_(), phone, names);
+    const account = verifiedCustomer_(openBook_(), phone, names);
+    cache.remove(key);
+    return account;
   });
   if (profile) return customerSession_(profile);
   const registration = Utilities.getUuid();

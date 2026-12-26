@@ -1,5 +1,6 @@
 (() => {
   const gateway = document.body.dataset.barrakApi;
+  const staffGateway = document.body.dataset.barrakStaffApi || gateway;
   const bridge = gateway || window.google?.script?.run;
   const scriptUrl = document.currentScript?.src;
   const previewKey = 'barrak-admin-preview-v1';
@@ -20,7 +21,7 @@
   }
 
   async function websiteRequest(method, ...args) {
-    const response = await fetch(gateway, {
+    const response = await fetch(gateway || staffGateway, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ method, args })
@@ -176,7 +177,7 @@
     return customer?.firstName ? customer : null;
   }
 
-  function customerActivity(state, phone) {
+  function customerActivity(state, phone, staff = false) {
     const orders = state.orders.filter(order => order.customerPhone === phone);
     const redemptions = state.redemptions.filter(receipt => receipt.customerPhone === phone);
     let balance = (state.customerPointAdjustments[phone] || 0) - redemptions.reduce((total, receipt) => total + receipt.pointsSpent, 0);
@@ -190,7 +191,7 @@
     }
     const visits = BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), state.visitProgram);
     const wheel = BARRAK.customerWheel(previewWheel(state), state.wheelSpins, phone);
-    return { balance, pending, orders, redemptions: redemptions.slice(0, 20), visits, wheel };
+    return { balance, pending, orders: staff ? orders : orders.map(BARRAK.customerOrder), redemptions: redemptions.slice(0, 20), visits, wheel };
   }
 
   function orderPoints(order) {
@@ -251,7 +252,7 @@
 
   async function saveVisitQr(file, validate) {
     const id = crypto.randomUUID();
-    const photo = await preparePhoto(file, true);
+    const photo = await preparePhoto(file, { qr: true });
     await validate(photo);
     if (bridge) return callGoogle('saveVisitQr', id, await encodePhoto(photo));
     const qrImage = await savePreviewPhoto(id, photo);
@@ -511,7 +512,7 @@
     });
   }
 
-  async function preparePhoto(file, qr = false) {
+  async function preparePhoto(file, { qr = false, thumbnail = false } = {}) {
     if ((!photoTypes.has(file.type) && !(qr && file.type === 'image/gif')) || !file.size) {
       throw new Error(qr ? 'Choose a PNG, JPEG, WebP, or GIF image.' : 'Choose a JPEG, PNG, or WebP image.');
     }
@@ -525,14 +526,24 @@
     }
     const canvas = document.createElement('canvas');
     try {
-      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const type = qr ? 'image/png' : file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
-      const photo = await new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
-      if (!photo || photo.size > 1536 * 1024) throw new Error('Choose a smaller image.');
-      return photo;
+      // Twenty compact photos fit within the counter-sale request limit.
+      const sizes = thumbnail ? [480, 320, 240] : [1200];
+      const byteLimit = (thumbnail ? 80 : 1536) * 1024;
+      const type = qr ? 'image/png' : thumbnail || file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+      for (const size of sizes) {
+        const scale = Math.min(1, size / Math.max(bitmap.width, bitmap.height));
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const drawing = canvas.getContext('2d');
+        if (thumbnail) {
+          drawing.fillStyle = '#fff';
+          drawing.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        drawing.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const photo = await new Promise(resolve => canvas.toBlob(resolve, type, thumbnail ? 0.75 : 0.85));
+        if (photo?.size && photo.size <= byteLimit) return photo;
+      }
+      throw new Error('Choose a smaller image.');
     } finally {
       bitmap.close();
       canvas.width = 0;
@@ -597,13 +608,32 @@
     if (bridge) return callGoogle('lookupCustomer', value);
     const phone = BARRAK.requirePhone(value);
     const state = previewState();
-    return { phone, profile: previewAccount(state, phone), ...customerActivity(state, phone) };
+    return { phone, profile: previewAccount(state, phone), ...customerActivity(state, phone, true) };
   }
 
   async function completeCounterSale(request) {
     const phone = request?.phone ? BARRAK.requirePhone(request.phone) : '';
-    if (bridge) return callGoogle('completeCounterSale', { ...request, phone });
-    return savePreviewOrder(request, 'counter', phone);
+    const lines = request.lines;
+    const hasPhotos = Array.isArray(lines) && lines.some(line => line?.custom && line.photo);
+    if (!hasPhotos) {
+      if (bridge) return callGoogle('completeCounterSale', { ...request, phone });
+      return savePreviewOrder(request, 'counter', phone);
+    }
+    if (bridge) {
+      const uploads = await Promise.all(lines.map(async line => line?.custom && line.photo
+        ? { ...line, photo: await encodePhoto(line.photo) } : line));
+      return callGoogle('completeCounterSale', { ...request, phone, lines: uploads });
+    }
+    const photos = new Map();
+    if (!previewState().orders.some(order => order.id === request.id)) {
+      for (const line of lines) {
+        if (line?.custom && line.photo) {
+          const photoId = `sale-${BARRAK.requireRecordId(request.id)}-${BARRAK.customItem(line).itemId}`;
+          photos.set(line.itemId, await savePreviewPhoto(photoId, line.photo));
+        }
+      }
+    }
+    return savePreviewOrder(request, 'counter', phone, photos);
   }
 
   async function creditCounterSale(orderId, value) {
@@ -653,7 +683,7 @@
     });
   }
 
-  function savePreviewOrder(request, kind, phone) {
+  function savePreviewOrder(request, kind, phone, photos = new Map()) {
     return updatePreview(state => {
       const customer = phone ? previewAccount(state, phone) : null;
       if (kind === 'customer' && !customer) throw new Error('Sign in again to continue.');
@@ -669,7 +699,8 @@
         return existing;
       }
 
-      const lines = BARRAK.orderLines(previewCatalog(state, kind === 'counter').items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate });
+      const lines = BARRAK.orderLines(previewCatalog(state, kind === 'counter').items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate })
+        .map(line => line.custom && photos.has(line.itemId) ? { ...line, photoRef: photos.get(line.itemId) } : line);
       const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (phone) {
         order.pointsEarned = BARRAK.earnedPoints(lines);
@@ -754,9 +785,10 @@
   window.barrakData = {
     source: bridge ? 'Google Sheets' : 'Workbook preview',
     live: Boolean(bridge),
-    staffLoginRequired: Boolean(gateway),
+    staffLoginRequired: Boolean(staffGateway),
     staffSession: () => websiteRequest('staffSession'),
-    signInStaff: password => websiteRequest('signInStaff', password),
+    signInStaff: (username, password) => websiteRequest('signInStaff', username, password),
+    changeStaffPassword: (current, password) => websiteRequest('changeStaffPassword', current, password),
     signOutStaff: () => websiteRequest('signOutStaff'),
     currentCustomer,
     resumeCustomer,
@@ -788,6 +820,7 @@
     saveCatalogCategory,
     deleteCatalogCategory,
     savePhoto,
+    prepareOneOffPhoto: file => preparePhoto(file, { thumbnail: true }),
     lookupCustomer,
     completeCounterSale,
     creditCounterSale,

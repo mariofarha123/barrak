@@ -122,7 +122,8 @@
   const customItemName = byId('custom-item-name');
   const customItemDetails = byId('custom-item-details');
   const customItemPrice = byId('custom-item-price');
-  const customItemQuantity = byId('custom-item-quantity');
+  const customItemPhoto = byId('custom-item-photo');
+  const saveCustomItem = byId('save-custom-item');
   let customItemAdded = false;
 
   function make(tag, classes, text) {
@@ -368,8 +369,16 @@
   function lineLabel(line, classes = '') {
     const label = make('span', classes, line.name);
     if (line.custom) {
-      const note = [`Custom · ${usdMoney.format(line.price)} each`, line.details].filter(Boolean).join(' · ');
+      const note = [`Custom · ${usdMoney.format(line.price)} each`, line.details, line.photo ? 'Photo attached' : ''].filter(Boolean).join(' · ');
       label.append(make('span', 'd-block text-small text-muted-brand fw-normal', note));
+      if (line.photoRef) {
+        const photo = make('img', 'order-line-photo');
+        photo.alt = `Photo of ${line.name}`;
+        photo.hidden = true;
+        photo.addEventListener('load', () => { photo.hidden = false; }, { once: true });
+        data.photoSource(line.photoRef).then(source => { photo.src = source; }).catch(() => {});
+        label.append(photo);
+      }
     } else if (BARRAK.hasPrice(line)) {
       label.append(make('span', 'd-block text-small text-muted-brand fw-normal', `${usdMoney.format(line.price)} each`));
     }
@@ -421,7 +430,6 @@
   function openCustomItem() {
     if (byId('add-custom-item').disabled) return;
     customItemForm.reset();
-    customItemQuantity.value = '1';
     message('custom-item-error');
     showCustomItemRate();
     customItemModal.show();
@@ -429,45 +437,54 @@
 
   function showCustomItemRate() {
     const price = customItemPrice.valueAsNumber;
-    const quantity = customItemQuantity.valueAsNumber;
     const rate = shopRate();
-    const parts = [];
-    if (price > 0 && rate > 0) parts.push(`${lbpMoney.format(Math.round(price * rate))} each`);
-    if (price > 0 && Number.isInteger(quantity) && quantity > 1) parts.push(`${usdMoney.format(price * quantity)} for ${number.format(quantity)}`);
-    byId('custom-item-lbp').textContent = parts.join(' · ');
+    byId('custom-item-lbp').textContent = price > 0 && rate > 0 ? lbpMoney.format(Math.round(price * rate)) : '';
   }
 
-  function addCustomItem(event) {
+  async function addCustomItem(event) {
     event.preventDefault();
-    if (state.saving || state.loading) return;
+    if (state.saving || state.loading || saveCustomItem.disabled) return;
     message('custom-item-error');
+    let line;
     try {
-      const quantity = customItemQuantity.valueAsNumber;
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > quantityLimit) {
-        throw new Error(`Enter a quantity between 1 and ${quantityLimit}.`);
-      }
       if (Array.from(state.draft.values()).filter(line => line.custom).length >= BARRAK.maxCustomLines) {
         throw new Error(`A sale can have up to ${BARRAK.maxCustomLines} custom items.`);
       }
-      const line = {
+      line = {
         ...BARRAK.customItem({
           itemId: `custom-${crypto.randomUUID()}`,
           name: customItemName.value,
           details: customItemDetails.value,
           price: customItemPrice.valueAsNumber
         }),
-        quantity
+        quantity: 1
       };
-      state.draft.set(line.itemId, line);
-      state.requestId = null;
-      message('order-message');
-      renderDraft();
-      announce(`${line.name} added, ${usdMoney.format(line.price)} each.`);
-      customItemAdded = true;
-      customItemModal.hide();
     } catch (error) {
       message('custom-item-error', errorText(error));
+      return;
     }
+    const file = customItemPhoto.files[0];
+    if (file) {
+      const controls = [customItemName, customItemDetails, customItemPrice, customItemPhoto, saveCustomItem];
+      controls.forEach(control => { control.disabled = true; });
+      saveCustomItem.textContent = 'Preparing photo…';
+      try {
+        line.photo = await data.prepareOneOffPhoto(file);
+      } catch (error) {
+        message('custom-item-error', errorText(error));
+        return;
+      } finally {
+        controls.forEach(control => { control.disabled = false; });
+        saveCustomItem.textContent = 'Add to sale';
+      }
+    }
+    state.draft.set(line.itemId, line);
+    state.requestId = null;
+    message('order-message');
+    renderDraft();
+    announce(`${line.name} added, ${usdMoney.format(line.price)}.`);
+    customItemAdded = true;
+    customItemModal.hide();
   }
 
   function orderType(order) {
@@ -979,7 +996,7 @@
     let completed;
     try {
       const lines = Array.from(state.draft.values(), line => line.custom
-        ? { custom: true, itemId: line.itemId, name: line.name, details: line.details, price: line.price, quantity: line.quantity }
+        ? { custom: true, itemId: line.itemId, name: line.name, details: line.details, price: line.price, quantity: line.quantity, photo: line.photo }
         : { itemId: line.itemId, quantity: line.quantity });
       const order = await data.completeCounterSale({ id: state.requestId, lines });
       replaceOrder(order);
@@ -1376,7 +1393,7 @@
   customItemForm.addEventListener('submit', addCustomItem);
   customItemForm.addEventListener('input', () => message('custom-item-error'));
   customItemPrice.addEventListener('input', showCustomItemRate);
-  customItemQuantity.addEventListener('input', showCustomItemRate);
+  customItemDialog.addEventListener('hide.bs.modal', event => { if (saveCustomItem.disabled) event.preventDefault(); });
   customItemDialog.addEventListener('shown.bs.modal', () => customItemName.focus());
   customItemDialog.addEventListener('hidden.bs.modal', () => {
     if (customItemAdded) byId('save-order').focus();
@@ -1747,52 +1764,134 @@
   });
   catalogResize.observe(grid);
 
-  async function start() {
-    if (data.staffLoginRequired) {
-      const layout = document.querySelector('.admin-layout');
-      layout.hidden = true;
-      const form = byId('staff-sign-in-form');
-      const access = byId('staff-access-code');
-      form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const submit = form.querySelector('button');
-        if (submit.disabled) return;
-        submit.disabled = true;
-        message('staff-sign-in-error');
-        try {
-          await data.signInStaff(access.value);
-          location.reload();
-        } catch (error) {
-          message('staff-sign-in-error', errorText(error));
-          submit.disabled = false;
-        }
-      });
-      let signedIn;
+  async function openStaffDashboard() {
+    if (!data.staffLoginRequired) {
+      byId('staff-local-server').hidden = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+      return false;
+    }
+    const layout = document.querySelector('.admin-layout');
+    const screen = byId('staff-sign-in');
+    const heading = byId('staff-sign-in-title');
+    const intro = byId('staff-sign-in-intro');
+    const login = byId('staff-sign-in-form');
+    const change = byId('staff-password-form');
+    const username = byId('staff-username');
+    const password = byId('staff-access-code');
+    const current = byId('staff-current-password');
+    const next = byId('staff-new-password');
+    const confirmPassword = byId('staff-confirm-password');
+    const changeButton = byId('staff-change-password');
+    const signOut = byId('staff-sign-out');
+    const cancel = byId('staff-password-cancel');
+    let firstSignIn = false;
+
+    function showDashboard() {
+      layout.hidden = false;
+      screen.hidden = true;
+      signOut.hidden = changeButton.hidden = false;
+      byId('admin-skip-link').href = '#main-content';
+    }
+
+    function showPasswordChange(required) {
+      firstSignIn = required;
+      change.reset();
+      message('staff-password-error');
+      heading.textContent = 'Change password';
+      intro.textContent = required ? 'Choose a new admin password to open the dashboard.' : 'Enter your current password and choose a new one.';
+      cancel.textContent = required ? 'Sign out' : 'Back to dashboard';
+      login.hidden = layout.hidden = true;
+      screen.hidden = change.hidden = false;
+      byId('admin-skip-link').href = '#staff-sign-in';
+      current.focus();
+    }
+
+    async function endStaffSession(button, errorId) {
+      button.disabled = true;
       try {
-        signedIn = await data.staffSession();
+        await data.signOutStaff();
+        location.reload();
+      } catch (error) {
+        message(errorId, errorText(error));
+        button.disabled = false;
+      }
+    }
+
+    login.addEventListener('submit', async event => {
+      event.preventDefault();
+      const submit = login.querySelector('button');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      message('staff-sign-in-error');
+      try {
+        const session = await data.signInStaff(username.value.trim(), password.value);
+        password.value = '';
+        if (session.mustChangePassword) showPasswordChange(true);
+        else location.reload();
       } catch (error) {
         message('staff-sign-in-error', errorText(error));
+      } finally {
+        submit.disabled = false;
       }
-      if (!signedIn) {
-        byId('staff-sign-in').hidden = false;
-        access.focus();
+    });
+    change.addEventListener('submit', async event => {
+      event.preventDefault();
+      const submit = change.querySelector('[type="submit"]');
+      if (submit.disabled) return;
+      if (next.value !== confirmPassword.value) {
+        message('staff-password-error', 'The new passwords don’t match.');
+        confirmPassword.focus();
         return;
       }
-      layout.hidden = false;
-      const signOut = byId('staff-sign-out');
-      signOut.hidden = false;
-      signOut.addEventListener('click', async () => {
-        signOut.disabled = true;
-        try {
-          await data.signOutStaff();
-          location.reload();
-        } catch (error) {
-          signOut.disabled = false;
-          message('load-error', errorText(error));
+      submit.disabled = cancel.disabled = true;
+      message('staff-password-error');
+      try {
+        await data.changeStaffPassword(current.value, next.value);
+        change.reset();
+        if (firstSignIn) location.reload();
+        else {
+          showDashboard();
+          announce('Admin password updated.');
+          changeButton.focus();
         }
-      });
-      window.addEventListener('barrak-staff-expired', () => location.reload(), { once: true });
+      } catch (error) {
+        message('staff-password-error', errorText(error));
+      } finally {
+        submit.disabled = cancel.disabled = false;
+      }
+    });
+    cancel.addEventListener('click', () => {
+      if (firstSignIn) endStaffSession(cancel, 'staff-password-error');
+      else {
+        change.reset();
+        showDashboard();
+        changeButton.focus();
+      }
+    });
+    changeButton.addEventListener('click', () => showPasswordChange(false));
+    signOut.addEventListener('click', () => endStaffSession(signOut, 'load-error'));
+    window.addEventListener('barrak-staff-expired', () => location.reload(), { once: true });
+
+    intro.textContent = 'Enter your username and password to open the dashboard.';
+    try {
+      const session = await data.staffSession();
+      if (session.signedIn) {
+        if (session.mustChangePassword) showPasswordChange(true);
+        else {
+          showDashboard();
+          return true;
+        }
+        return false;
+      }
+    } catch (error) {
+      message('staff-sign-in-error', errorText(error));
     }
+    login.hidden = false;
+    password.focus();
+    return false;
+  }
+
+  async function start() {
+    if (!(await openStaffDashboard())) return;
     byId('source-name').textContent = data.source;
     data.onPreviewChange(refreshDashboard);
     if (data.live) {

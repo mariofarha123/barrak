@@ -37,7 +37,7 @@ function lookupCustomer(value) {
   return withWriteLock_(() => {
     const book = openBook_();
     const account = customerAccount_(book, phone);
-    return { phone, profile: account?.profile || null, ...customerActivity_(book, phone) };
+    return { phone, profile: account?.profile || null, ...customerActivity_(book, phone, true) };
   });
 }
 
@@ -205,6 +205,13 @@ function writeOrder_(request, kind, phone, status) {
 
     const { items } = readCatalog_(book, { includeHidden: kind === 'counter' });
     const lines = BARRAK.orderLines(items, request.lines, { custom: kind === 'counter', exchangeRate: readExchangeRate_(book) });
+    if (kind === 'counter') {
+      const photos = lines.map((line, index) => line.custom
+        ? photoUpload_(request.lines[index].photo, `sale-${id}-${line.itemId}`) : null);
+      photos.forEach((photo, index) => {
+        if (photo) lines[index].photoRef = storePhoto_(photo);
+      });
+    }
     const contents = orderContents_(lines);
     const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
     const customerName = customer ? accountName_(customer) : '';
@@ -225,10 +232,11 @@ function orderContents_(lines) {
   return contents;
 }
 
-function customerActivity_(book, phone) {
+function customerActivity_(book, phone, staff = false) {
   const orders = readOrders_(book).filter(order => order.customerPhone === phone);
   const pending = orders.filter(BARRAK.orderActive).reduce((total, order) => total + order.pointsEarned, 0);
-  return { ...loyaltySnapshot_(book, phone), pending, orders, visits: customerVisits_(book, phone), wheel: customerWheel_(book, phone) };
+  return { ...loyaltySnapshot_(book, phone), pending, orders: staff ? orders : orders.map(BARRAK.customerOrder),
+    visits: customerVisits_(book, phone), wheel: customerWheel_(book, phone) };
 }
 
 function loyaltySnapshot_(book, phone) {
