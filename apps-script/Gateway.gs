@@ -4,6 +4,7 @@ function doPost(event) {
   const raw = event?.postData?.contents;
   if (!raw || raw.length > 2300000) return gatewayResponse_({ error: 'Invalid request.' });
   try {
+    startRequest_();
     const request = JSON.parse(raw);
     const { key, method, args, staff } = request;
     // The website's own browser code has no gateway key; it signs people in through Direct.gs.

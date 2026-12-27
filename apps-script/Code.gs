@@ -23,8 +23,8 @@ function getDashboard() {
 }
 
 function readExchangeRate_(book) {
-  const sheet = book.getSheetByName(EXCHANGE_RATE_SHEET);
-  const rate = sheet?.getRange(2, 1, 1, 1).getValues()[0][0];
+  const rate = openedBook_ && writing_ ? book.getSheetByName(EXCHANGE_RATE_SHEET)?.getRange(2, 1, 1, 1).getValues()[0][0]
+    : tableGroup_('catalog')[EXCHANGE_RATE_SHEET]?.[1]?.[0];
   return Number.isFinite(rate) && rate > 0 ? rate : null;
 }
 
@@ -412,29 +412,34 @@ function requireStaff_() {
   if (!email || !staff.includes(email)) throw new Error('Sign in to Google with an approved Barrak staff account.');
 }
 
-function openBook_() {
-  const id = setting_('SPREADSHEET_ID');
-  if (!id) throw new Error('Set the SPREADSHEET_ID property in Apps Script to connect the catalog.');
-  return SpreadsheetApp.openById(id.trim());
-}
-
 function namedSheet_(book, name) {
   const sheet = book.getSheetByName(name);
   if (!sheet) throw new Error(`The "${name}" sheet could not be found.`);
   return sheet;
 }
 
+// While staff edit the catalog, the sheet itself is read again so the result includes the change.
+function catalogTable_(book, name, required) {
+  if (openedBook_ && writing_) return readSheet_(namedSheet_(book, name), required);
+  const table = tableGroup_('catalog')[name];
+  if (!table?.length) throw new Error(`The "${name}" sheet could not be found.`);
+  return sheetTable_(table.map(row => table[0].map((_, index) => row[index] ?? '')), name, required);
+}
+
 function readSheet_(sheet, required) {
-  const [heading, ...rows] = sheet.getDataRange().getValues();
+  return sheetTable_(sheet.getDataRange().getValues(), sheet.getName(), required);
+}
+
+function sheetTable_([heading, ...rows], name, required) {
   const columns = Object.fromEntries(heading.map((header, index) => [text_(header), index]));
   const missing = required.filter(header => !Object.prototype.hasOwnProperty.call(columns, header));
-  if (missing.length) throw new Error(`Missing columns in "${sheet.getName()}": ${missing.join(', ')}.`);
+  if (missing.length) throw new Error(`Missing columns in "${name}": ${missing.join(', ')}.`);
   return { rows, columns };
 }
 
 function readCatalog_(book, {
-  catalog = readSheet_(namedSheet_(book, 'Merged Items'), ITEM_HEADERS),
-  groups = readSheet_(namedSheet_(book, 'Categories'), CATEGORY_HEADERS),
+  catalog = catalogTable_(book, 'Merged Items', ITEM_HEADERS),
+  groups = catalogTable_(book, 'Categories', CATEGORY_HEADERS),
   includeHidden = false
 } = {}) {
 
@@ -490,18 +495,6 @@ function readCatalog_(book, {
 
 function recordId_(value) {
   return BARRAK.requireRecordId(value);
-}
-
-function withWriteLock_(operation) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const result = operation();
-    SpreadsheetApp.flush();
-    return result;
-  } finally {
-    lock.releaseLock();
-  }
 }
 
 function text_(value) {

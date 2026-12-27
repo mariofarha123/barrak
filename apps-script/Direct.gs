@@ -13,7 +13,10 @@ const PIN_ERROR = 'The phone number or PIN is incorrect.';
 function setupBarrak() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   if (!book) throw new Error('Open Apps Script from the Barrak Google Sheet: Extensions → Apps Script.');
-  const { items } = readCatalog_(book, { includeHidden: true });
+  const table = (name, headers) => readSheet_(namedSheet_(book, name), headers);
+  const { items } = readCatalog_(book, {
+    catalog: table('Merged Items', ITEM_HEADERS), groups: table('Categories', CATEGORY_HEADERS), includeHidden: true
+  });
   saveSetting_('SPREADSHEET_ID', book.getId());
   if (!setting_(DIRECT_SECRET)) saveSetting_(DIRECT_SECRET, `${Utilities.getUuid()}${Utilities.getUuid()}`);
   console.log(`Connected to "${book.getName()}" with ${items.length} items.`);
@@ -32,17 +35,16 @@ function resetAdminPassword() {
 
 // Script Properties have a daily read limit, so the values every request needs are kept in the script cache.
 function setting_(name) {
-  const cache = CacheService.getScriptCache();
-  const cached = cache.get(`setting:${name}`);
-  if (cached) return cached;
+  if (settings_[name]) return settings_[name];
   const value = PropertiesService.getScriptProperties().getProperty(name);
-  if (value) cache.put(`setting:${name}`, value, 3600);
-  return value;
+  if (value) CacheService.getScriptCache().put(`setting:${name}`, value, 3600);
+  return settings_[name] = value;
 }
 
 function saveSetting_(name, value) {
   PropertiesService.getScriptProperties().setProperty(name, value);
   CacheService.getScriptCache().put(`setting:${name}`, value, 3600);
+  settings_[name] = value;
 }
 
 function directRequest_({ method, args, session }) {
@@ -51,7 +53,7 @@ function directRequest_({ method, args, session }) {
   const own = (actions, name) => Object.prototype.hasOwnProperty.call(actions, name);
   const open = {
     staffSession: () => staffState_(session), signInStaff: signInStaffDirect_,
-    signInCustomer: signInCustomerDirect_, activateCustomerAccount: activateCustomerDirect_
+    signInCustomer: signInCustomerDirect_, activateCustomerAccount: activateCustomerDirect_, prepare: prepare_
   };
   if (own(open, method)) return open[method](...args);
 
@@ -69,6 +71,13 @@ function directRequest_({ method, args, session }) {
     throw new Error('This action is unavailable.');
   }
   return customerActions[method](...args);
+}
+
+// Called when a sign-in screen opens, so the tables are already in the cache when the person signs in.
+function prepare_() {
+  tableGroup_('shop');
+  tableGroup_('catalog');
+  return true;
 }
 
 function directHash_(purpose, value) {
@@ -103,7 +112,7 @@ function readDirectToken_(kind, token) {
 
 // Counts an attempt before the password is checked, so simultaneous guesses cannot slip past the limit.
 function countAttempt_(name, max, error) {
-  withWriteLock_(() => {
+  withLock_(() => {
     const properties = PropertiesService.getScriptProperties();
     const key = `attempts:${name}`;
     const [count, until] = String(properties.getProperty(key) || '0:0').split(':').map(Number);
@@ -136,7 +145,11 @@ function staffState_(token) {
 
 function staffSignedIn_() {
   const { salt, mustChange } = JSON.parse(setting_(DIRECT_ADMIN));
-  return { signedIn: true, mustChangePassword: mustChange, token: directToken_('s1', 'admin', salt, DIRECT_STAFF_SECONDS) };
+  gatewayStaff_ = !mustChange;
+  return {
+    signedIn: true, mustChangePassword: mustChange, token: directToken_('s1', 'admin', salt, DIRECT_STAFF_SECONDS),
+    ...(mustChange ? {} : { dashboard: getDashboard() })
+  };
 }
 
 function signInStaffDirect_(username, password) {
@@ -169,20 +182,24 @@ function pinVerifier_(phone, pin, salt = newSalt_()) {
   return `${salt}.${directHash_('pin', `${phone}:${salt}:${pin}`)}`;
 }
 
+// The menu, points and wheel come back with the sign-in, so the shop opens without a second request.
 function signedCustomer_({ profile }, verifier) {
-  return { profile, token: directToken_('c1', profile.phone, verifier.slice(0, 32), DIRECT_CUSTOMER_SECONDS) };
+  const token = directToken_('c1', profile.phone, verifier.slice(0, 32), DIRECT_CUSTOMER_SECONDS);
+  return { profile, token, shop: getCustomerDashboard(token) };
 }
 
 function signInCustomerDirect_(details) {
   const phone = BARRAK.requirePhone(details?.phone);
-  const verifier = getCustomerVerifier_(phone);
+  const account = customerAccount_(openBook_(), phone);
+  const verifier = account && customerVerifier_(account.row);
   if (!verifier) throw new Error(PIN_ERROR);
   countAttempt_(phone, 5, 'Too many wrong PINs. Try again in 15 minutes, or ask the cashier to reset your PIN.');
   if (typeof details.password !== 'string' || !sameHash_(pinVerifier_(phone, details.password.slice(0, 20), verifier.slice(0, 32)), verifier)) {
     throw new Error(PIN_ERROR);
   }
   clearAttempts_(phone);
-  return signedCustomer_(openCustomerSession_(phone, verifier), verifier);
+  const { firstName, lastName } = account.profile;
+  return signedCustomer_({ profile: { phone, firstName, lastName } }, verifier);
 }
 
 function activateCustomerDirect_(details) {
@@ -219,13 +236,7 @@ function issueCustomerSetupDirect_(phone, mode) {
 function directCustomerPhone_(token) {
   const session = readDirectToken_('c1', token);
   if (!session) throw new Error(CUSTOMER_EXPIRED);
-  const cache = CacheService.getScriptCache();
-  const key = `customer-version:${session.subject}`;
-  let version = cache.get(key);
-  if (!version) {
-    version = (getCustomerVerifier_(session.subject) || '').slice(0, 32);
-    if (version) cache.put(key, version, SESSION_SECONDS);
-  }
-  if (version !== session.version) throw new Error(CUSTOMER_EXPIRED);
+  // Choosing a new PIN changes the version, which ends older sign-ins.
+  if (getCustomerVerifier_(session.subject)?.slice(0, 32) !== session.version) throw new Error(CUSTOMER_EXPIRED);
   return session.subject;
 }

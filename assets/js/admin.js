@@ -787,7 +787,11 @@
 
   async function load() {
     const rateVersion = exchangeRateVersion;
-    state.loading = true;
+    // The last dashboard seen on this device shows straight away and stays usable while the latest one loads.
+    const saved = !state.loaded && data.savedDashboard();
+    if (saved) showDashboardData(saved);
+    const version = queueVersion;
+    state.loading = !saved;
     byId('refresh').disabled = true;
     addItemButton.disabled = createCustomItemButton.disabled = true;
     byId('catalog-view').setAttribute('aria-busy', 'true');
@@ -796,21 +800,16 @@
     message('load-error');
     try {
       const result = await data.load();
-      state.catalog = result.items;
-      state.categories = result.categories;
-      state.orders = result.orders;
-      if (rateVersion === exchangeRateVersion) setDisplayedExchangeRate(result.exchangeRate);
-      state.loaded = true;
-      for (const control of [search, sort, catalogVisibility, manageCategories]) control.disabled = false;
-      fillCategories();
-      renderCatalog();
-      renderOrders();
+      const orders = version === queueVersion && !orderChangePending ? result.orders : state.orders;
+      const exchangeRate = rateVersion === exchangeRateVersion ? result.exchangeRate : undefined;
+      showDashboardData({ ...result, orders, exchangeRate });
       announce('Data loaded.');
     } catch (error) {
       message('load-error', errorText(error));
       if (!state.loaded) {
         byId('results-count').textContent = 'Menu unavailable';
         byId('orders-count').textContent = 'Orders unavailable';
+        byId('catalog-loading')?.setAttribute('hidden', '');
       }
     } finally {
       state.loading = false;
@@ -821,6 +820,19 @@
       renderDraft();
       renderExchangeRate();
     }
+  }
+
+  function showDashboardData({ items, categories, orders, exchangeRate }) {
+    state.catalog = items;
+    state.categories = categories;
+    state.orders = orders;
+    setDisplayedExchangeRate(exchangeRate);
+    state.loaded = true;
+    for (const control of [search, sort, catalogVisibility, manageCategories]) control.disabled = false;
+    byId('catalog-loading')?.setAttribute('hidden', '');
+    fillCategories();
+    renderCatalog();
+    renderOrders();
   }
 
   function setDisplayedExchangeRate(rate) {
@@ -1219,9 +1231,11 @@
     const unchanged = () => value === lookupPhone.input.value && country === lookupPhone.country.value;
     clearLoyaltyLookup();
     button.disabled = true;
+    message('customer-feedback', 'Looking up…');
     try {
       const result = await data.lookupCustomer(lookupPhone.number());
       if (!unchanged()) return;
+      message('customer-feedback');
       const pending = pendingRedemption(result.phone);
       if (pending) {
         const posted = (result.redemptions || []).find(receipt => receipt.id === pending.id);
@@ -1763,11 +1777,19 @@
         renderOrders();
         feedback = `Order ${orderCode(order)} deleted.`;
       } else {
-        const updated = await data.updateOrderStatus(order.id, action === 'cancel' ? 'Cancelled' : nextStatus(order), orderRevision(order));
+        const status = action === 'cancel' ? 'Cancelled' : nextStatus(order);
+        // Show the new step at once. It goes back if the Sheet does not accept it.
+        if (queuedOrder) {
+          replaceOrder({ ...order, status });
+          byId('orders-rows').querySelectorAll('.queue-advance').forEach(button => { button.disabled = true; });
+          message('queue-feedback', `Saving ${orderCode(order)}…`);
+        }
+        const updated = await data.updateOrderStatus(order.id, status, orderRevision(order));
         replaceOrder(updated);
         feedback = `Order ${orderCode(updated)} updated to ${orderStatus(updated).toLowerCase()}.`;
       }
     } catch (error) {
+      if (queuedOrder) replaceOrder(order);
       message(errorTarget, errorText(error));
     } finally {
       orderChangePending = false;
@@ -1939,6 +1961,7 @@
     }
     screen.hidden = login.hidden = false;
     password.focus();
+    data.prepare();
     return false;
   }
 
@@ -1948,11 +1971,14 @@
     data.onPreviewChange(refreshDashboard);
     if (data.live) {
       const refreshWhenVisible = () => { if (!document.hidden) refreshDashboard(); };
-      window.setInterval(refreshWhenVisible, data.refreshEvery);
+      window.setInterval(refreshWhenVisible, data.staffRefreshEvery);
       window.addEventListener('focus', refreshWhenVisible);
       document.addEventListener('visibilitychange', refreshWhenVisible);
     }
-    load();
+    await load();
+    // Fetch the loyalty tabs too, so they open without a wait.
+    barrakVisits.load(true);
+    barrakWheelAdmin.load();
   }
 
   start();

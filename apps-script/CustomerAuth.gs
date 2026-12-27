@@ -45,8 +45,12 @@ function activateCustomerAccount_(request) {
 function saveCustomerAccount_(book, phone, mode, names, verifier) {
   const existing = findCustomer_(book, phone);
   if (Boolean(existing?.profile.verified) !== (mode === 'reset')) throw new Error(SETUP_ERROR);
-  const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
-  customerVerifierColumn_(sheet, true);
+  const ready = tableGroup_('shop').Customers?.[0]?.[VERIFIER_COLUMN - 1] === VERIFIER_HEADER;
+  const sheet = ready ? writeTarget_(book, 'Customers', CUSTOMER_HEADERS) : commerceTable_(book, 'Customers', CUSTOMER_HEADERS, true);
+  if (!ready) {
+    customerVerifierColumn_(sheet);
+    CacheService.getScriptCache().remove('sheet-ids');
+  }
   let profile;
   let write;
   if (mode === 'reset') {
@@ -63,26 +67,21 @@ function saveCustomerAccount_(book, phone, mode, names, verifier) {
   return customerSession_(profile, verifier);
 }
 
-function customerVerifierColumn_(sheet, writable) {
-  if (sheet.getMaxColumns() < VERIFIER_COLUMN) {
-    if (!writable) return null;
-    sheet.insertColumnsAfter(VERIFIER_COLUMN - 1, 1);
-  }
+function customerVerifierColumn_(sheet) {
+  if (sheet.getMaxColumns() < VERIFIER_COLUMN) sheet.insertColumnsAfter(VERIFIER_COLUMN - 1, 1);
   const cell = sheet.getRange(1, VERIFIER_COLUMN);
   const heading = cell.getValue();
-  if (heading === VERIFIER_HEADER) return sheet;
-  if (!heading && writable) {
-    cell.setValue(VERIFIER_HEADER);
-    sheet.hideColumns(VERIFIER_COLUMN);
-    return sheet;
-  }
+  if (heading === VERIFIER_HEADER) return;
   if (heading) throw new Error('Check the customer credential column in the Customers sheet.');
-  return null;
+  cell.setValue(VERIFIER_HEADER);
+  sheet.hideColumns(VERIFIER_COLUMN);
 }
 
-function customerVerifier_(book, row) {
-  const sheet = customerVerifierColumn_(namedSheet_(book, 'Customers'), false);
-  const value = sheet?.getRange(row, VERIFIER_COLUMN).getValue();
+function customerVerifier_(row) {
+  const table = tableGroup_('shop').Customers;
+  const heading = table?.[0]?.[VERIFIER_COLUMN - 1] ?? '';
+  if (heading && heading !== VERIFIER_HEADER) throw new Error('Check the customer credential column in the Customers sheet.');
+  const value = heading ? table[row - 1]?.[VERIFIER_COLUMN - 1] : '';
   return VERIFIER_PATTERN.test(value) ? value : null;
 }
 
@@ -90,7 +89,7 @@ function getCustomerVerifier_(value) {
   const phone = BARRAK.requirePhone(value);
   const book = openBook_();
   const account = customerAccount_(book, phone);
-  return account ? customerVerifier_(book, account.row) : null;
+  return account ? customerVerifier_(account.row) : null;
 }
 
 function openCustomerSession_(value, verifier) {
@@ -98,7 +97,7 @@ function openCustomerSession_(value, verifier) {
   return withWriteLock_(() => {
     const book = openBook_();
     const account = customerAccount_(book, phone);
-    if (!account || !VERIFIER_PATTERN.test(verifier) || customerVerifier_(book, account.row) !== verifier) {
+    if (!account || !VERIFIER_PATTERN.test(verifier) || customerVerifier_(account.row) !== verifier) {
       throw new Error('The phone number or password is incorrect.');
     }
     const { firstName, lastName } = account.profile;

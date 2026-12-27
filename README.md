@@ -48,7 +48,9 @@ The published site can stay on GitHub Pages and talk to Google Sheets directly.
 4. Choose **Deploy → New deployment → Web app**, executed as **Me** with access for **Anyone**. Put the `/exec` URL in `api` in `assets/js/config.js` and publish the site.
 5. Sign in at `/admin/` with username `admin` and the temporary password, then choose your own. Save the stamp card and the wheel again, and print the new QR codes.
 
-After changing the backend, paste the new `Code.gs` and choose **Deploy → Manage deployments → Edit → New version** to keep the same URL.
+After changing the backend, paste the new `Code.gs` and choose **Deploy → Manage deployments → Edit → New version** to keep the same URL. When a file in `assets/` changes, raise the `?v=` number in `index.html` and `admin/index.html` so browsers load the new copy.
+
+**Speed.** The script reads each group of sheets in one request and keeps a copy in the script cache for up to 5 minutes. Every change made through the website replaces that copy, and so does editing a cell in the Sheet. Deleting a whole row by hand can take up to 5 minutes to show. Orders, stamps, spins and points always check the Sheet itself before saving. The website also keeps the last menu and dashboard on the device so they open at once, then refreshes them. Signing out removes that copy.
 
 Customers choose **Create account** and enter their phone number, name and a 6-digit PIN. They stay signed in on that browser for 90 days. Phone numbers are not verified by SMS. Five wrong PINs lock sign-in for that number for 15 minutes. For a forgotten PIN, staff confirm the number in person, look it up in **Customers** and choose **Reset customer PIN**. The customer enters the one-time code under **Forgot PIN?**. Admin sign-ins last 12 hours. If the admin password is lost, run `resetAdminPassword` in the Apps Script editor. Open pages refresh about every 20 seconds.
 

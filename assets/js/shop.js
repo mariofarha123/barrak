@@ -188,6 +188,7 @@
     const url = new URL(location.href);
     const code = checkIn ? url.searchParams.get('visit') : null;
     loadingVisitsFor = profile;
+    if (code) message('visit-checkin-feedback', 'Adding your stamp…');
     const request = ++stampRequest;
     try {
       const visits = code ? await data.recordCustomerVisit(code) : await data.loadCustomerVisits();
@@ -328,13 +329,17 @@
     message('wheel-error');
     byId('wheel-live').textContent = 'The wheel is spinning.';
     spinRequestId ||= crypto.randomUUID();
+    wheelDrawing?.start();
     try {
       const result = await data.spinWheel(spinRequestId);
       if (customer !== profile) return;
       spinRequestId = undefined;
       drawWheel(result.wheel.slices);
       spinButton.hidden = true;
-      if (result.alreadySpun) wheelDrawing?.show(result.spin.sliceId);
+      if (result.alreadySpun) {
+        wheelDrawing?.stop();
+        wheelDrawing?.show(result.spin.sliceId);
+      }
       else await wheelDrawing?.spinTo(result.spin.sliceId);
       if (customer !== profile) return;
       spinning = false;
@@ -343,6 +348,7 @@
       byId('wheel-live').textContent = '';
       if (wheelElement.classList.contains('show')) byId('wheel-result-title').focus();
     } catch (error) {
+      wheelDrawing?.stop();
       if (customer !== profile) return;
       spinning = false;
       byId('wheel-live').textContent = '';
@@ -862,26 +868,21 @@
     const menuRequest = ++catalogRequest;
     const request = ++activityRequest;
     const stamps = ++stampRequest;
+    // The last menu and points seen on this device show straight away; the latest ones replace them.
+    if (!catalog.size) {
+      const saved = data.savedShop();
+      if (saved) {
+        showMenu(saved);
+        showActivity(saved);
+        showStamps(saved.visits, stamps);
+        renderCart();
+      }
+    }
+    byId('shop-menu-loading')?.toggleAttribute('hidden', catalog.size > 0);
     try {
       const snapshot = await data.loadShop();
       if (customer !== profile) return;
-      const key = JSON.stringify([snapshot.categories, snapshot.items]);
-      if (menuRequest === catalogRequest && key !== catalogKey) {
-        catalogKey = key;
-        catalog = new Map(snapshot.items.map(item => [item.id, item]));
-        category.fill(snapshot.categories);
-        let removed = false;
-        for (const id of cart.keys()) {
-          if (!catalog.has(id)) {
-            cart.delete(id);
-            orderRequestId = undefined;
-            removed = true;
-          }
-        }
-        search.disabled = false;
-        renderMenu();
-        if (removed) message('cart-error', 'The menu changed. Unavailable items were removed from your order.');
-      }
+      if (menuRequest === catalogRequest) showMenu(snapshot);
       message('shop-error');
       if (request === activityRequest) showActivity(snapshot);
       showStamps(snapshot.visits, stamps);
@@ -891,7 +892,28 @@
       if (customer !== profile) return;
       showLoadError(error);
       if (search.disabled) byId('shop-results').textContent = 'Menu unavailable';
+    } finally {
+      byId('shop-menu-loading')?.setAttribute('hidden', '');
     }
+  }
+
+  function showMenu(snapshot) {
+    const key = JSON.stringify([snapshot.categories, snapshot.items]);
+    if (key === catalogKey) return;
+    catalogKey = key;
+    catalog = new Map(snapshot.items.map(item => [item.id, item]));
+    category.fill(snapshot.categories);
+    let removed = false;
+    for (const id of cart.keys()) {
+      if (!catalog.has(id)) {
+        cart.delete(id);
+        orderRequestId = undefined;
+        removed = true;
+      }
+    }
+    search.disabled = false;
+    renderMenu();
+    if (removed) message('cart-error', 'The menu changed. Unavailable items were removed from your order.');
   }
 
   function showConfirmation(order) {
@@ -913,7 +935,12 @@
       order = await data.placeCustomerOrder({ id: orderRequestId, lines });
       cart.clear();
       orderRequestId = undefined;
-      await load();
+      // The order is saved. Show it now and let the full refresh follow in the background.
+      if (activitySnapshot && !activitySnapshot.orders.some(entry => entry.id === order.id)) {
+        showActivity({ ...activitySnapshot, pending: activitySnapshot.pending + order.pointsEarned,
+          orders: [BARRAK.customerOrder(order), ...activitySnapshot.orders] });
+      }
+      load();
     } catch (error) {
       message('cart-error', error.message || 'The order could not be placed.');
       if (/unavailable/i.test(error.message || '')) await load();
@@ -998,6 +1025,7 @@
     byId('customer-password').maxLength = 6;
   }
   setSignInMode('sign-in');
+  if (!data.currentCustomer()) data.prepare();
   // The sign-in screen stays invisible until it is final, so its reveal plays once and nothing moves
   // afterwards: the saved session has been checked and the fonts are in (or two seconds have passed).
   const fontsLoaded = Promise.race([

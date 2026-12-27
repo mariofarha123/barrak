@@ -21,24 +21,22 @@ function getCustomerDashboard(token) {
     categories,
     items,
     exchangeRate: readExchangeRate_(book),
-    ...withWriteLock_(() => customerActivity_(book, phone))
+    ...customerActivity_(book, phone)
   };
 }
 
 function getCustomerActivity(token) {
   const phone = sessionPhone_(token);
   const book = openBook_();
-  return { ...withWriteLock_(() => customerActivity_(book, phone)), exchangeRate: readExchangeRate_(book) };
+  return { ...customerActivity_(book, phone), exchangeRate: readExchangeRate_(book) };
 }
 
 function lookupCustomer(value) {
   requireStaff_();
   const phone = BARRAK.requirePhone(value);
-  return withWriteLock_(() => {
-    const book = openBook_();
-    const account = customerAccount_(book, phone);
-    return { phone, profile: account?.profile || null, ...customerActivity_(book, phone, true) };
-  });
+  const book = openBook_();
+  const account = customerAccount_(book, phone);
+  return { phone, profile: account?.profile || null, ...customerActivity_(book, phone, true) };
 }
 
 function placeCustomerOrder(token, request) {
@@ -66,7 +64,7 @@ function creditCounterSale(orderId, value) {
     const account = customerAccount_(book, phone);
     if (!account) throw new Error(BARRAK.noAccountMessage);
     linked.customerName = accountName_(account);
-    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     applyCommerceWrites_(book, [
       setCells_(sheet, order.row, 5, [phone, linked.customerName, linked.pointsEarned]),
       setCells_(sheet, order.row, 9, [new Date(linked.updatedAt)]),
@@ -95,8 +93,7 @@ function redeemPoints(request) {
       if (events.some(row => row[0] === `refund:${id}`)) throw new Error('This redemption was already refunded.');
       return { ...receipt, pointsRemaining: balance };
     }
-    const orders = commerceTable_(book, 'Orders', ORDER_HEADERS, false);
-    if (events.length || commerceRows_(orders, ORDER_HEADERS).some(row => text_(row[0]) === id)) {
+    if (events.length || tableRows_('Orders', ORDER_HEADERS).some(row => text_(row[0]) === id)) {
       throw new Error('This request has already been used.');
     }
     if (!customerAccount_(book, phone)) throw new Error(BARRAK.noAccountMessage);
@@ -130,7 +127,7 @@ function editPickupOrder(orderId, request) {
     const edited = BARRAK.revisePickupOrder(order, readCatalog_(book, { includeHidden: true }).items, request, readExchangeRate_(book));
     if (edited === order) return order;
     const contents = orderContents_(edited.lines);
-    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     applyCommerceWrites_(book, [
       setCells_(sheet, order.row, 2, [edited.status, contents]),
       setCells_(sheet, order.row, 7, [edited.pointsEarned]),
@@ -152,7 +149,7 @@ function updateOrderStatus(orderId, status, expectedRevision) {
     if (!BARRAK.orderActive(order) || (status !== 'Cancelled' && status !== BARRAK.nextStatus(order))) {
       throw new Error('This order changed. Refresh the order before updating it.');
     }
-    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     const updated = { ...order, status, updatedAt: BARRAK.nextOrderUpdate(order) };
     const writes = [
       setCells_(sheet, order.row, 2, [status]),
@@ -175,7 +172,7 @@ function deleteOrder(orderId) {
     const orders = readOrders_(book);
     const order = orders.find(entry => entry.id === id);
     if (!order) return BARRAK.staffQueue(orders);
-    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     const writes = [
       { deleteDimension: { range: { sheetId: sheet.getSheetId(), dimension: 'ROWS', startIndex: order.row - 1, endIndex: order.row } } },
       pointEntry_(book, order, 0, 'delete')
@@ -217,7 +214,7 @@ function writeOrder_(request, kind, phone, status) {
     const customerName = customer ? accountName_(customer) : '';
     const savedAt = new Date().toISOString();
     const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent: 0, updatedAt: savedAt };
-    const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, true);
+    const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     const time = new Date(savedAt);
     const writes = [appendCells_(sheet, [id, time, status, contents, kind, phone, customerName, pointsEarned, 0, time])];
     if (status === 'Completed' && pointsEarned) writes.push(pointEntry_(book, order, pointsEarned, 'credit'));
@@ -259,7 +256,7 @@ function addRefund_(book, order, writes) {
 }
 
 function pointEntry_(book, order, delta, reason, recordedAt = new Date().toISOString()) {
-  const ledger = commerceTable_(book, 'LoyaltyLedger', LEDGER_HEADERS, true);
+  const ledger = writeTarget_(book, 'LoyaltyLedger', LEDGER_HEADERS);
   return appendCells_(ledger, [`${reason}:${order.id}`, order.customerPhone, order.id, delta, reason, new Date(recordedAt)]);
 }
 
@@ -276,13 +273,11 @@ function pointBalance_(ledger) {
 }
 
 function ledgerRows_(book) {
-  const sheet = commerceTable_(book, 'LoyaltyLedger', LEDGER_HEADERS, false);
-  return commerceRows_(sheet, LEDGER_HEADERS);
+  return tableRows_('LoyaltyLedger', LEDGER_HEADERS);
 }
 
 function findCustomer_(book, phone) {
-  const sheet = commerceTable_(book, 'Customers', CUSTOMER_HEADERS, false);
-  const rows = commerceRows_(sheet, CUSTOMER_HEADERS);
+  const rows = tableRows_('Customers', CUSTOMER_HEADERS);
   const verifiedIndex = rows.findIndex(row => row[3] && row[0] && BARRAK.normalizePhone(row[0]) === phone);
   const index = verifiedIndex >= 0 ? verifiedIndex : rows.findIndex(row => row[0] && BARRAK.normalizePhone(row[0]) === phone);
   if (index < 0) return null;
@@ -302,8 +297,7 @@ function accountName_(account) {
 }
 
 function readOrders_(book) {
-  const sheet = commerceTable_(book, 'Orders', ORDER_HEADERS, false);
-  return commerceRows_(sheet, ORDER_HEADERS).map((values, index) => {
+  return tableRows_('Orders', ORDER_HEADERS).map((values, index) => {
     const [id, savedAt, status, items, kind, phone, name, earned, spent, updatedAt] = values;
     if (!id) return null;
     return {
@@ -313,26 +307,6 @@ function readOrders_(book) {
       updatedAt: new Date(updatedAt || savedAt).toISOString(), row: index + 2
     };
   }).filter(Boolean).reverse();
-}
-
-function commerceRows_(sheet, headers) {
-  if (!sheet || sheet.getLastRow() <= 1) return [];
-  const range = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.min(headers.length, sheet.getMaxColumns()));
-  const rows = range.getValues();
-  const columns = timestampColumns_(headers);
-  if (!rows.some(row => columns.some(column => row[column] instanceof Date || typeof row[column] === 'number'))) {
-    return rows;
-  }
-  const formulas = range.getFormulas();
-  rows.forEach((row, index) => {
-    for (const column of columns) {
-      const value = row[column];
-      const match = formulas[index][column]?.match(/\+N\("(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)"\)$/i);
-      if (match) row[column] = match[1];
-      else if (value instanceof Date) row[column] = value.toISOString();
-    }
-  });
-  return rows;
 }
 
 function timestampColumns_(headers) {
@@ -345,11 +319,7 @@ function commerceTable_(book, name, headers, writable) {
   const width = Math.min(headers.length, sheet.getMaxColumns());
   const names = sheet.getLastRow() ? sheet.getRange(1, 1, 1, width).getValues()[0] : [];
   if (names.length) {
-    const legacyOrderHeader = name === 'Orders' && names.slice(4).every(value => value === '');
-    const required = legacyOrderHeader ? headers.slice(0, 4) : headers;
-    if (!required.every((header, index) => header === names[index])) {
-      throw new Error(`Check the column headers in "${name}" before using the dashboard.`);
-    }
+    checkHeaders_(name, headers, names);
   }
   if (writable && names[headers.length - 1] !== headers.at(-1)) {
     if (width < headers.length) sheet.insertColumnsAfter(width, headers.length - width);
@@ -389,6 +359,12 @@ function setCells_(sheet, row, columnIndex, values) {
 }
 
 function applyCommerceWrites_(book, requests) {
-  SpreadsheetApp.flush();
-  Sheets.Spreadsheets.batchUpdate({ requests }, book.getId());
+  if (openedBook_) SpreadsheetApp.flush();
+  try {
+    Sheets.Spreadsheets.batchUpdate({ requests }, book.getId());
+  } catch (error) {
+    // A sheet that was deleted and made again has a new ID.
+    CacheService.getScriptCache().remove('sheet-ids');
+    throw error;
+  }
 }

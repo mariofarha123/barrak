@@ -7,9 +7,9 @@ const WHEEL_SLICE_HEADERS = ['SliceID', 'Prize', 'Type', 'Chance', 'Stock'];
 const WHEEL_SPIN_HEADERS = ['SpinID', 'SpunAt', 'Round', 'Phone', 'CustomerName', 'SliceID', 'Prize', 'PrizeCode', 'ValidUntil', 'Status', 'RedeemedAt'];
 
 function readWheel_(book) {
-  const setup = commerceRows_(commerceTable_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS, false), WHEEL_SETUP_HEADERS)[0];
+  const setup = tableRows_('Wheel Setup', WHEEL_SETUP_HEADERS)[0];
   if (!setup?.[0]) return null;
-  const slices = commerceRows_(commerceTable_(book, 'Wheel Slices', WHEEL_SLICE_HEADERS, false), WHEEL_SLICE_HEADERS)
+  const slices = tableRows_('Wheel Slices', WHEEL_SLICE_HEADERS)
     .filter(row => row[0])
     .map(row => ({
       id: text_(row[0]), label: text_(row[1]), win: text_(row[2]) !== 'No prize', chance: Number(row[3]) || 0,
@@ -22,8 +22,7 @@ function readWheel_(book) {
 }
 
 function readWheelSpins_(book) {
-  const sheet = commerceTable_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS, false);
-  return commerceRows_(sheet, WHEEL_SPIN_HEADERS).map((row, index) => row[0] ? {
+  return tableRows_('Wheel Spins', WHEEL_SPIN_HEADERS).map((row, index) => row[0] ? {
     id: text_(row[0]), spunAt: text_(row[1]), round: text_(row[2]), phone: text_(row[3]), name: text_(row[4]),
     sliceId: text_(row[5]), prize: text_(row[6]), code: text_(row[7]), validUntil: text_(row[8]),
     win: text_(row[9]) !== 'No prize', redeemedAt: text_(row[10]), row: index + 2
@@ -40,7 +39,7 @@ function customerWheel_(book, phone) {
 
 function getCustomerWheel(token) {
   const phone = sessionPhone_(token);
-  return withWriteLock_(() => customerWheel_(openBook_(), phone));
+  return customerWheel_(openBook_(), phone);
 }
 
 function spinWheel(token, requestId) {
@@ -56,7 +55,7 @@ function spinWheel(token, requestId) {
     });
     const spin = result.spin;
     if (!spins.some(entry => entry.id === spin.id)) {
-      const sheet = commerceTable_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS, true);
+      const sheet = writeTarget_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS);
       applyCommerceWrites_(book, [appendCells_(sheet, [
         spin.id, new Date(spin.spunAt), spin.round, spin.phone, spin.name, spin.sliceId, spin.prize,
         spin.code, spin.validUntil ? new Date(spin.validUntil) : '', spin.win ? 'Unused' : 'No prize', ''
@@ -69,11 +68,9 @@ function spinWheel(token, requestId) {
 
 function getWheelDashboard() {
   requireStaff_();
-  return withWriteLock_(() => {
-    const book = openBook_();
-    const dashboard = BARRAK.wheelDashboard(readWheel_(book), readWheelSpins_(book));
-    return { ...dashboard, spins: dashboard.spins.map(publicSpin_) };
-  });
+  const book = openBook_();
+  const dashboard = BARRAK.wheelDashboard(readWheel_(book), readWheelSpins_(book));
+  return { ...dashboard, spins: dashboard.spins.map(publicSpin_) };
 }
 
 function saveWheel(request) {
@@ -94,7 +91,7 @@ function startWheelRound(expectedRound) {
     const current = readWheel_(book);
     const wheel = BARRAK.newWheelRound(current, text_(expectedRound), () => Utilities.getUuid());
     if (wheel !== current) {
-      const setup = commerceTable_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS, true);
+      const setup = writeTarget_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS);
       applyCommerceWrites_(book, [setCells_(setup, 2, 0, [wheel.round, new Date(wheel.roundStartedAt)])]);
     }
     return BARRAK.wheelDashboard(wheel, readWheelSpins_(book)).wheel;
@@ -107,15 +104,15 @@ function redeemWheelPrize(request) {
     const book = openBook_();
     const spins = readWheelSpins_(book);
     const redeemed = BARRAK.redeemWheelPrize(spins, request);
-    const sheet = commerceTable_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS, true);
+    const sheet = writeTarget_(book, 'Wheel Spins', WHEEL_SPIN_HEADERS);
     applyCommerceWrites_(book, [setCells_(sheet, redeemed.row, 9, ['Redeemed', new Date(redeemed.redeemedAt)])]);
     return { ...publicSpin_(redeemed), status: 'Redeemed' };
   });
 }
 
 function writeWheel_(book, wheel, previousSlices) {
-  const setup = commerceTable_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS, true);
-  const slices = commerceTable_(book, 'Wheel Slices', WHEEL_SLICE_HEADERS, true);
+  const setup = writeTarget_(book, 'Wheel Setup', WHEEL_SETUP_HEADERS);
+  const slices = writeTarget_(book, 'Wheel Slices', WHEEL_SLICE_HEADERS);
   const writes = [setCells_(setup, 2, 0, [
     wheel.round, new Date(wheel.roundStartedAt), wheel.active ? 'On' : 'Off', wheel.validDays, new Date(wheel.updatedAt)
   ])];

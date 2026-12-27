@@ -147,8 +147,8 @@ const barrakVisits = (() => {
     if (changed) renderCustomers();
   }
 
-  async function load() {
-    if (view.hidden || loading || busy) return;
+  async function load(ahead = false) {
+    if ((view.hidden && !ahead) || loading || busy) return;
     const request = version;
     loading = true;
     try {

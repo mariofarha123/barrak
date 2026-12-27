@@ -27,7 +27,7 @@ const barrakWheelAdmin = (() => {
   const prizeConfirm = byId('confirm-wheel-prize');
   const pageSize = 30;
   let snapshot = null;
-  let loading = false;
+  let loading = null;
   let busy = false;
   let dirty = false;
   let version = 0;
@@ -271,9 +271,13 @@ const barrakWheelAdmin = (() => {
     }
   }
 
-  async function load() {
-    if (loading) return;
-    loading = true;
+  function load() {
+    // Callers that arrive during a refresh wait for that same refresh.
+    loading ||= refresh().finally(() => { loading = null; });
+    return loading;
+  }
+
+  async function refresh() {
     const request = ++version;
     renderLink();
     try {
@@ -287,8 +291,6 @@ const barrakWheelAdmin = (() => {
       renderSpins();
     } catch (error) {
       notify(error.message || 'The wheel could not load. Refresh to try again.', true);
-    } finally {
-      loading = false;
     }
   }
 
@@ -449,6 +451,7 @@ const barrakWheelAdmin = (() => {
       const redeemed = await data.redeemWheelPrize({ code: spin.code });
       const done = prizeDone;
       if (snapshot) {
+        version += 1; // A refresh that began before this must not show the prize as unused again.
         snapshot.spins = snapshot.spins.map(entry => entry.id === redeemed.id ? { ...entry, ...redeemed } : entry);
         renderSpins();
       }
@@ -485,8 +488,19 @@ const barrakWheelAdmin = (() => {
     };
     if (!/^[A-Z0-9]{6}$/.test(code)) return fail('Enter the 6-character prize code.');
     const find = () => snapshot?.spins.find(spin => spin.win && spin.code === code);
-    // The customer may have spun a moment ago: refresh once before saying the code is unknown.
-    if (!find()) await load();
+    // The customer may have spun a moment ago: get the latest spins before saying the code is unknown.
+    // A refresh that was already running may have started before the spin, so follow it with a new one.
+    if (!find()) {
+      const button = codeForm.querySelector('button[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      message('wheel-code-error', 'Checking the code…');
+      const running = Boolean(loading);
+      await load();
+      if (running && !find()) await load();
+      button.disabled = false;
+      message('wheel-code-error');
+    }
     const spin = find();
     if (!spin) return fail('No prize has this code. Check the code on the customer’s phone.');
     if (spin.status === 'Redeemed') return fail(`This prize was already given on ${when.format(new Date(spin.redeemedAt))}.`);

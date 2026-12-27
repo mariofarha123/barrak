@@ -11,11 +11,49 @@
   const previewSessionKey = 'barrak-preview-sign-in';
   const liveSessionKey = 'barrak-customer-session';
   const staffSessionKey = 'barrak-staff-session';
+  // The last content seen on this device. It shows at once while the latest version loads, and goes at sign-out.
+  const shopCopyKey = 'barrak-shop-copy';
+  const staffCopyKey = 'barrak-staff-copy';
+  const backgroundMethods = new Set(['prepare', 'getCustomerActivity', 'getStaffOrders', 'getVisitDashboard', 'getWheelDashboard',
+    'getItemPhoto', 'getCustomerItemPhoto', 'getDashboard', 'getCustomerDashboard']);
+  const retryable = /^(?:get|prepare|lookup|staffSession)/;
   const sessionStore = direct ? localStorage : sessionStorage;
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
   let workbook;
   let gatewaySession;
+  let freshShop;
+  let activeRequests = 0;
+
+  function savedCopy(key) {
+    try {
+      return direct ? JSON.parse(localStorage.getItem(key)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveCopy(key, copy) {
+    if (!direct) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(copy));
+    } catch {
+      localStorage.removeItem(key);
+    }
+  }
+
+  // A thin line at the top of the page while something the person asked for is on its way.
+  function showProgress(change) {
+    activeRequests += change;
+    let line = document.getElementById('request-progress');
+    if (!line) {
+      line = document.createElement('div');
+      line.id = 'request-progress';
+      line.setAttribute('aria-hidden', 'true');
+      document.body.append(line);
+    }
+    line.classList.toggle('is-active', activeRequests > 0);
+  }
 
   function callGoogle(method, ...args) {
     if (website) return websiteRequest(method, ...args);
@@ -25,19 +63,30 @@
   }
 
   async function directRequest(method, args) {
+    // A plain text body keeps this a simple request, which Apps Script can answer across origins.
+    const send = async () => (await fetch(direct, {
+      method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(45000),
+      body: JSON.stringify({ method, args, session: localStorage.getItem(staffSessionKey) || undefined })
+    })).json();
+    const visible = !backgroundMethods.has(method);
     let body;
+    if (visible) showProgress(1);
     try {
-      // A plain text body keeps this a simple request, which Apps Script can answer across origins.
-      const response = await fetch(direct, {
-        method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(45000),
-        body: JSON.stringify({ method, args, session: localStorage.getItem(staffSessionKey) || undefined })
-      });
-      body = await response.json();
+      try {
+        body = await send();
+      } catch (error) {
+        // Google sometimes drops a request. Reading again is safe; anything that saves is left to the person.
+        if (!retryable.test(method)) throw error;
+        await new Promise(resolve => window.setTimeout(resolve, 800));
+        body = await send();
+      }
     } catch {
       throw new Error('The shop connection is unavailable. Check your internet and try again.');
+    } finally {
+      if (visible) showProgress(-1);
     }
     if (body.error === 'Sign in as staff to continue.') {
-      localStorage.removeItem(staffSessionKey);
+      forgetStaff();
       window.dispatchEvent(new Event('barrak-staff-expired'));
     }
     if (body.error) throw new Error(body.error);
@@ -45,18 +94,28 @@
   }
 
   async function staffSignIn(method, ...args) {
-    const session = await websiteRequest(method, ...args);
-    if (direct) localStorage.setItem(staffSessionKey, session.token);
+    const { dashboard, ...session } = await websiteRequest(method, ...args);
+    if (direct) {
+      localStorage.setItem(staffSessionKey, session.token);
+      if (dashboard) saveCopy(staffCopyKey, dashboard);
+    }
     return session;
+  }
+
+  function forgetStaff() {
+    localStorage.removeItem(staffSessionKey);
+    localStorage.removeItem(staffCopyKey);
   }
 
   async function staffSession() {
     if (direct && !localStorage.getItem(staffSessionKey)) return { signedIn: false, mustChangePassword: false };
+    // The dashboard was opened with this sign-in before. An expired one is caught by the first request.
+    if (savedCopy(staffCopyKey)) return { signedIn: true, mustChangePassword: false };
     return websiteRequest('staffSession');
   }
 
   async function signOutStaff() {
-    if (direct) localStorage.removeItem(staffSessionKey);
+    if (direct) forgetStaff();
     else await websiteRequest('signOutStaff');
   }
 
@@ -120,7 +179,11 @@
   }
 
   async function load() {
-    if (bridge) return callGoogle('getDashboard');
+    if (bridge) {
+      const dashboard = await callGoogle('getDashboard');
+      saveCopy(staffCopyKey, dashboard);
+      return dashboard;
+    }
 
     await loadWorkbook();
     const state = previewState();
@@ -187,7 +250,14 @@
     if (gateway) {
       gatewaySession = session;
       sessionStorage.removeItem(liveSessionKey);
-    } else sessionStore.setItem(liveSessionKey, JSON.stringify(session));
+    } else {
+      const { shop, ...saved } = session;
+      sessionStore.setItem(liveSessionKey, JSON.stringify(saved));
+      if (shop) {
+        freshShop = shop;
+        saveCopy(shopCopyKey, { phone: session.profile.phone, shop });
+      }
+    }
     return session.profile;
   }
 
@@ -196,6 +266,8 @@
       const token = customerSessionId();
       gatewaySession = undefined;
       sessionStore.removeItem(liveSessionKey);
+      freshShop = undefined;
+      localStorage.removeItem(shopCopyKey);
       if (token && !direct) callGoogle('endCustomerSession', token).catch(() => {});
       return;
     }
@@ -232,8 +304,24 @@
     return order.pointsEarned ?? 0;
   }
 
+  function savedShop() {
+    const copy = savedCopy(shopCopyKey);
+    return copy && copy.phone === currentCustomer()?.phone ? copy.shop : null;
+  }
+
   async function loadShop() {
-    if (bridge) return callGoogle('getCustomerDashboard', customerSessionId());
+    // Signing in already brought the menu, points and wheel with it.
+    if (freshShop) {
+      const shop = freshShop;
+      freshShop = undefined;
+      return shop;
+    }
+    if (bridge) {
+      const session = customerSessionId();
+      const shop = await callGoogle('getCustomerDashboard', session);
+      if (session === customerSessionId()) saveCopy(shopCopyKey, { phone: currentCustomer().phone, shop });
+      return shop;
+    }
     await loadWorkbook();
     const state = previewState();
     const customer = currentCustomer(state);
@@ -625,12 +713,23 @@
     return photoRefPattern.test(reference) || Boolean(imageLink(reference));
   }
 
+  // A saved photo never changes under the same reference, so each device downloads it once.
+  async function keptPhoto(id, download) {
+    const store = await window.caches?.open('barrak-photos').catch(() => null);
+    const address = new URL(`/photo/${id}`, location.origin).href;
+    const kept = await store?.match(address).catch(() => null);
+    if (kept) return kept.text();
+    const source = await download();
+    await store?.put(address, new Response(source)).catch(() => {});
+    return source;
+  }
+
   async function photoSource(reference, customer = false) {
     const match = photoRefPattern.exec(reference);
     if (!match) return imageLink(reference);
-    if (bridge) return customer
+    if (bridge) return keptPhoto(match[1], () => customer
       ? callGoogle('getCustomerItemPhoto', customerSessionId(), reference)
-      : callGoogle('getItemPhoto', reference);
+      : callGoogle('getItemPhoto', reference));
 
     const photo = await previewPhotoStore('readonly', photos => photos.get(match[1]));
     if (!photo) throw new Error('Photo unavailable.');
@@ -821,6 +920,10 @@
     // Customers of the directly connected site choose their own PIN; Apps Script is slower, so pages refresh less often.
     pinSignIn: Boolean(direct),
     refreshEvery: direct ? 20000 : 8000,
+    staffRefreshEvery: direct ? 10000 : 8000,
+    prepare: () => { if (direct) websiteRequest('prepare').catch(() => {}); },
+    savedShop,
+    savedDashboard: () => savedCopy(staffCopyKey),
     siteUrl: () => direct ? new URL(site) : new URL('../', location.href),
     staffLoginRequired: Boolean(website),
     staffSession,

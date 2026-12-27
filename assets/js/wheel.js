@@ -116,6 +116,9 @@ const barrakWheel = (() => {
 
     let rotation = 0;
     let running = false;
+    let turning = false;
+    let speed = 0;
+    const cruise = 560;
     let highlighted = '';
 
     function turn(degrees) {
@@ -140,13 +143,50 @@ const barrakWheel = (() => {
       highlight(sliceId);
     }
 
+    // Turns steadily while the server picks the result, so the wheel answers the tap at once.
+    function start() {
+      if (running || turning || reducedMotion.matches) return;
+      highlight('');
+      let last;
+      function frame(time) {
+        if (!turning) return;
+        const elapsed = Math.min(time - (last ?? time), 50);
+        last = time;
+        speed = Math.min(cruise, speed + cruise * elapsed / 350);
+        rotation = normalize(rotation + speed * elapsed / 1000);
+        turn(rotation);
+        flick(rotation);
+        window.requestAnimationFrame(frame);
+      }
+      speed = 0;
+      turning = true;
+      window.requestAnimationFrame(frame);
+    }
+
+    function stop() {
+      turning = false;
+      pointer.setAttribute('transform', '');
+    }
+
+    // The pointer flicks as each divider passes under it.
+    function flick(angle) {
+      const phase = normalize(angle + step / 2) % step;
+      const kick = -14 * Math.max(0, 1 - phase / Math.min(6, step / 3));
+      pointer.setAttribute('transform', `rotate(${kick.toFixed(2)} 50 0.4)`);
+    }
+
     function spinTo(sliceId) {
       const index = slices.findIndex(slice => slice.id === sliceId);
-      if (index < 0 || running) return Promise.resolve();
+      if (index < 0 || running) {
+        stop();
+        return Promise.resolve();
+      }
+      const moving = turning && speed > 0;
+      stop();
       highlight('');
       const start = rotation;
       const offset = (Math.random() - 0.5) * step * 0.5;
-      const distance = 360 * 6 + normalize(restingAngle(index) + offset - start);
+      const distance = 360 * (moving ? 1 : 6) + normalize(restingAngle(index) + offset - start);
       rotation = normalize(start + distance);
       if (reducedMotion.matches) {
         turn(rotation);
@@ -154,29 +194,28 @@ const barrakWheel = (() => {
         return Promise.resolve();
       }
       running = true;
-      const windup = 200;
-      const duration = 4600;
-      const back = 8;
+      // From a moving start the slow-down begins at the current speed; the curve starts at four times its average.
+      const windup = moving ? 0 : 200;
+      const duration = moving ? 4000 * distance / speed : 4600;
+      const back = moving ? 0 : 8;
       return new Promise(resolve => {
         let began;
         function frame(time) {
           began ??= time;
           const elapsed = time - began;
-          const pull = back * (1 - Math.cos(Math.min(elapsed / windup, 1) * Math.PI)) / 2;
+          const pull = back * (1 - Math.cos((windup ? Math.min(elapsed / windup, 1) : 0) * Math.PI)) / 2;
           const progress = Math.min(Math.max(elapsed - windup, 0) / duration, 1);
           const eased = 1 - (1 - progress) ** 4;
           const settle = progress > 0.86 ? Math.sin((progress - 0.86) / 0.14 * Math.PI) * 1.6 : 0;
           const angle = start - pull + (distance + back) * eased + settle;
           turn(angle);
-          // The pointer flicks as each divider passes under it.
-          const phase = normalize(angle + step / 2) % step;
-          const kick = -14 * Math.max(0, 1 - phase / Math.min(6, step / 3));
-          pointer.setAttribute('transform', progress < 1 ? `rotate(${kick.toFixed(2)} 50 0.4)` : '');
           if (progress < 1) {
+            flick(angle);
             window.requestAnimationFrame(frame);
             return;
           }
           turn(rotation);
+          pointer.setAttribute('transform', '');
           running = false;
           highlight(sliceId);
           resolve();
@@ -185,7 +224,7 @@ const barrakWheel = (() => {
       });
     }
 
-    return { svg, show, spinTo, highlight, get spinning() { return running; } };
+    return { svg, show, start, stop, spinTo, highlight, get spinning() { return running; } };
   }
 
   return { create, fills };
