@@ -40,7 +40,7 @@ function onEdit() {
 function openBook_() {
   const id = setting_('SPREADSHEET_ID');
   if (!id) throw new Error('Set the SPREADSHEET_ID property in Apps Script to connect the catalog.');
-  const open = () => openedBook_ ||= SpreadsheetApp.openById(id.trim());
+  const open = () => openedBook_ || (openedBook_ = SpreadsheetApp.openById(id.trim()));
   return {
     getId: () => id.trim(), getName: () => open().getName(),
     getSheetByName: name => open().getSheetByName(name), insertSheet: name => open().insertSheet(name)

@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const output = new URL('dist/google-sheets/', root);
-const files = ['assets/js/workflow.js', ...['Code', 'Commerce', 'CustomerAuth', 'Direct', 'Visits', 'Wheel', 'Tables', 'Gateway'].map(name => `apps-script/${name}.gs`)];
+const files = ['assets/js/workflow.js', ...['Code', 'Commerce', 'CustomerAuth', 'Direct', 'Visits', 'Wheel', 'Tables', 'Cleanup', 'Gateway'].map(name => `apps-script/${name}.gs`)];
 
 await mkdir(output, { recursive: true });
 const sources = await Promise.all(files.map(async file => `// ---- ${file}\n${await readFile(new URL(file, root), 'utf8')}`));

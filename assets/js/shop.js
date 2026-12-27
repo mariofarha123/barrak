@@ -1,7 +1,7 @@
 (() => {
   const byId = id => document.getElementById(id);
   const data = window.barrakData;
-  const { pointsPerItem, maxQuantity, orderActive } = BARRAK;
+  const { pointsPerDollar, maxQuantity, orderActive } = BARRAK;
   const pickupLabels = { Open: 'Order received', Preparing: 'Preparing', Ready: 'Ready for pickup', Completed: 'Collected' };
   const pickupSteps = [['Open', 'Received'], ['Preparing', 'Preparing'], ['Ready', 'Ready'], ['Completed', 'Collected']];
   const number = new Intl.NumberFormat('en');
@@ -558,7 +558,7 @@
   function makeMenuCard(item) {
     const card = byId('shop-item-template').content.firstElementChild.cloneNode(true);
     card.dataset.itemId = item.id;
-    card.querySelector('.menu-card-category').textContent = item.categoryName;
+    card.querySelector('.menu-card-category').textContent = item.madeToOrder ? 'Made to order' : item.categoryName;
     card.querySelector('.menu-card-name').textContent = item.name;
     barrakCatalog.showPrice(card, item);
     if (data.hasPhoto(item.imageUrl)) {
@@ -569,6 +569,9 @@
     const add = card.querySelector('.menu-add');
     const minus = card.querySelector('.menu-minus');
     const plus = card.querySelector('.menu-plus');
+    const ask = card.querySelector('.menu-ask');
+    ask.hidden = !item.madeToOrder;
+    ask.setAttribute('aria-label', `Ask Barrak on Instagram for something like ${item.name} (opens in a new tab)`);
     card.querySelector('.menu-quantity').setAttribute('aria-label', `${item.name} quantity`);
     for (const [button, label, delta] of [
       [add, `Add ${item.name} to your order`, 1],
@@ -766,10 +769,11 @@
   function updateMenuButtons() {
     for (const card of byId('shop-menu').children) {
       const quantity = cart.get(card.dataset.itemId) || 0;
-      const priced = BARRAK.hasPrice(catalog.get(card.dataset.itemId));
+      const item = catalog.get(card.dataset.itemId);
+      const priced = BARRAK.hasPrice(item) && !item?.madeToOrder;
       const add = card.querySelector('.menu-add');
       add.disabled = submittingOrder || !priced;
-      add.hidden = quantity > 0;
+      add.hidden = quantity > 0 || Boolean(item?.madeToOrder);
       card.querySelector('.menu-quantity').hidden = quantity === 0;
       card.querySelector('.menu-count').textContent = number.format(quantity);
       card.querySelector('.menu-minus').disabled = submittingOrder;
@@ -852,7 +856,7 @@
     byId('cart-total').textContent = totals?.text || '';
     byId('cart-count').textContent = number.format(quantityTotal);
     byId('cart-count').hidden = !quantityTotal;
-    byId('cart-points').textContent = number.format(quantityTotal * pointsPerItem);
+    byId('cart-points').textContent = number.format(BARRAK.earnedPoints(Array.from(cart, ([id, quantity]) => ({ ...catalog.get(id), quantity }))));
     const items = `${number.format(quantityTotal)} ${quantityTotal === 1 ? 'item' : 'items'}`;
     byId('order-bar-summary').textContent = totals ? `${items} · ${totals.text}` : items;
     byId('shop-order-bar').hidden = !cart.size;
@@ -902,7 +906,8 @@
     if (key === catalogKey) return;
     catalogKey = key;
     catalog = new Map(snapshot.items.map(item => [item.id, item]));
-    category.fill(snapshot.categories);
+    category.fill(snapshot.categories.filter(entry => !BARRAK.customCategory(entry.name) ||
+      snapshot.items.some(item => item.categoryId === entry.id)));
     let removed = false;
     for (const id of cart.keys()) {
       if (!catalog.has(id)) {
@@ -919,7 +924,8 @@
   function showConfirmation(order) {
     byId('confirmation-title').textContent = 'Pickup order placed';
     byId('confirmation-code').textContent = data.orderCode(order);
-    byId('confirmation-copy').textContent = `We’ll prepare it for pickup. Give this reference at the counter, and you’ll earn ${number.format(order.pointsEarned)} points when you collect it.`;
+    byId('confirmation-copy').textContent = `We’ll prepare it for pickup. Give this reference at the counter${
+      order.pointsEarned ? `, and you’ll earn ${number.format(order.pointsEarned)} ${order.pointsEarned === 1 ? 'point' : 'points'} when you collect it` : ''}.`;
     confirmationModal.show();
   }
 
@@ -994,7 +1000,7 @@
     rewardsElement.addEventListener('hidden.bs.offcanvas', () => ordersDrawer.show(), { once: true });
     rewardsDrawer.hide();
   });
-  byId('points-rule').textContent = `Earn ${pointsPerItem} points per item on a completed sale or pickup.`;
+  byId('points-rule').textContent = `Earn ${pointsPerDollar} ${pointsPerDollar === 1 ? 'point' : 'points'} for every $1 you spend, added when your order is completed.`;
   data.onPreviewChange(load);
   window.setInterval(showGreeting, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) showGreeting(); });

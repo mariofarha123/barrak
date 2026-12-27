@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
-  <link rel="stylesheet" href="../assets/css/theme.css?v=20261227">
-  <link rel="stylesheet" href="../assets/css/icons.css?v=20261227">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=20261227">
+  <link rel="stylesheet" href="../assets/vendor/bootstrap.css">
+  <link rel="stylesheet" href="../assets/css/theme.css?v=20261228">
+  <link rel="stylesheet" href="../assets/css/icons.css?v=20261228">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=20261228">
 </head>
 <body data-page="catalog">
   <main class="staff-sign-in" id="staff-sign-in" tabindex="-1" hidden>
@@ -131,7 +131,7 @@
                 </div>
                 <div class="d-flex flex-wrap gap-2 justify-content-end">
                   <button class="btn btn-soft" id="manage-categories" type="button" disabled>Categories</button>
-                  <button class="btn btn-soft" id="create-custom-item" type="button" hidden disabled>Create custom item</button>
+                  <button class="btn btn-soft" id="create-custom-item" type="button" disabled>Create custom item</button>
                   <button class="btn btn-soft" id="add-item" type="button" disabled>
                     <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
                   </button>
@@ -300,6 +300,15 @@
             <section class="mt-3" id="redemption-history" aria-labelledby="redemption-history-title" hidden>
               <h3 class="subtitle" id="redemption-history-title">Recent redemptions</h3>
               <ul class="list-group list-group-flush" id="redemption-receipts"></ul>
+            </section>
+            <section class="border-top mt-4 pt-3" id="customer-delete" aria-label="Delete customer" hidden>
+              <button class="btn btn-soft" id="open-customer-delete" type="button"><i class="bi bi-trash3" aria-hidden="true"></i> Delete customer</button>
+              <div class="redemption-confirm" id="customer-delete-confirm" hidden>
+                <p class="text-small mb-2" id="customer-delete-message"></p>
+                <button class="btn btn-soft" id="cancel-customer-delete" type="button">Go back</button>
+                <button class="btn btn-brand" id="confirm-customer-delete" type="button">Delete customer</button>
+              </div>
+              <p class="text-small order-message" id="customer-delete-error" role="alert" hidden></p>
             </section>
           </div>
         </section>
@@ -525,6 +534,7 @@
           <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
+          <p class="text-small text-muted-brand mb-3" id="new-item-custom-help" hidden>Customers see the name, photo and price in the menu as an example, so they can ask for something similar. Staff notes stay private.</p>
           <div class="mb-3">
             <label class="form-label" for="new-item-name">Item name</label>
             <input class="form-control" id="new-item-name" type="text" maxlength="120" required>
@@ -858,19 +868,19 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.19/bundle/libphonenumber-min.js" integrity="sha384-AVZdq9w31r15oPXFH/t9/M3oJM90Zw/0woqKEoaYgq3vmLBLmnghdNNmU6fKwxbp" crossorigin="anonymous"></script>
-  <script src="../assets/js/workflow.js?v=20261227"></script>
-  <script src="../assets/js/select.js?v=20261227"></script>
-  <script src="../assets/js/phone.js?v=20261227"></script>
-  <script src="../assets/js/config.js?v=20261227"></script>
-  <script src="../assets/js/data.js?v=20261227"></script>
-  <script src="../assets/js/catalog.js?v=20261227"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.js" integrity="sha384-e9EFD6BGC90bkW9aDV5xbbBfzwN7G8YImHao2lfLVKV/hPB0E0go+H3I64h7oHtA" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous"></script>
-  <script src="../assets/js/wheel.js?v=20261227"></script>
-  <script src="../assets/js/admin-visits.js?v=20261227"></script>
-  <script src="../assets/js/admin-wheel.js?v=20261227"></script>
-  <script src="../assets/js/admin.js?v=20261227"></script>
+  <script src="../assets/vendor/bootstrap.js"></script>
+  <script src="../assets/vendor/libphonenumber.js"></script>
+  <script src="../assets/js/workflow.js?v=20261228"></script>
+  <script src="../assets/js/select.js?v=20261228"></script>
+  <script src="../assets/js/phone.js?v=20261228"></script>
+  <script src="../assets/js/config.js?v=20261228"></script>
+  <script src="../assets/js/data.js?v=20261228"></script>
+  <script src="../assets/js/catalog.js?v=20261228"></script>
+  <script src="../assets/vendor/qrcode.js"></script>
+  <script src="../assets/vendor/jsqr.js"></script>
+  <script src="../assets/js/wheel.js?v=20261228"></script>
+  <script src="../assets/js/admin-visits.js?v=20261228"></script>
+  <script src="../assets/js/admin-wheel.js?v=20261228"></script>
+  <script src="../assets/js/admin.js?v=20261228"></script>
 </body>
 </html>

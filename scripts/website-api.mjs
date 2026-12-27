@@ -19,7 +19,7 @@ const staffMethods = new Set([
   'saveCatalogCategory', 'deleteCatalogCategory',
   'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
   'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift',
-  'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize', 'issueCustomerSetup'
+  'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize', 'deleteCustomer', 'issueCustomerSetup'
 ]);
 const maxBody = 2300000;
 const maxStandardBody = 65536;

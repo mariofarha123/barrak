@@ -155,17 +155,19 @@
   }
 
   function previewCatalog(state, staff = false) {
-    const categories = [...workbook.categories, { id: 'custom-cakes', name: 'Custom', staffOnly: true }]
+    const categories = [...workbook.categories, { id: 'custom-cakes', name: 'Custom' }]
       .map(category => ({ ...category, ...state.catalogCategories[category.id] }));
     const originalIds = new Set(categories.map(category => category.id));
     categories.push(...Object.values(state.catalogCategories).filter(category => !originalIds.has(category.id)));
+    for (const category of categories) category.staffOnly = Boolean(category.staffOnly && !BARRAK.customCategory(category.name));
     const visible = categories.filter(category => !category.deleted && (staff || !category.staffOnly));
     const byId = new Map(visible.map(category => [category.id, category]));
     const categoryOrder = new Map(categories.map(({ id }, index) => [id, index]));
     const items = [...workbook.items, ...state.createdItems.map(entry => entry.item)]
       .map(item => ({ ...item, ...state.catalogEdits[item.id], ...state.prices[item.id], imageUrl: state.images[item.id] ?? item.imageUrl }))
       .filter(item => !item.deleted && byId.has(item.categoryId) && (staff || !item.hidden))
-      .map(({ notes, ...item }) => ({ ...item, categoryName: byId.get(item.categoryId).name, ...(staff ? { notes: notes || '' } : {}) }))
+      .map(({ notes, ...item }) => ({ ...item, categoryName: byId.get(item.categoryId).name, ...(staff ? { notes: notes || '' }
+        : BARRAK.customCategory(byId.get(item.categoryId).name) ? { madeToOrder: true } : {}) }))
       .sort((a, b) => categoryOrder.get(a.categoryId) - categoryOrder.get(b.categoryId));
     return { categories: visible, items, exchangeRate: state.exchangeRate };
   }
@@ -890,6 +892,23 @@
     });
   }
 
+  async function deleteCustomer(value) {
+    const phone = BARRAK.requirePhone(value);
+    if (bridge) return callGoogle('deleteCustomer', phone);
+    return updatePreview(state => {
+      const orders = state.orders.filter(order => order.customerPhone === phone);
+      BARRAK.checkCustomerDeletion(orders);
+      for (const order of orders) Object.assign(order, { customerPhone: '', customerName: BARRAK.deletedCustomer });
+      delete state.customers[phone];
+      delete state.customerPointAdjustments[phone];
+      state.redemptions = state.redemptions.filter(receipt => receipt.customerPhone !== phone);
+      state.visitEvents = state.visitEvents.filter(event => event.phone !== phone);
+      state.wheelSpins = state.wheelSpins.filter(spin => spin.phone !== phone || spin.redeemedAt);
+      for (const spin of state.wheelSpins) if (spin.phone === phone) Object.assign(spin, { phone: '', name: BARRAK.deletedCustomer });
+      return { phone, deleted: true };
+    });
+  }
+
   function onPreviewChange(listener) {
     if (!bridge) window.addEventListener('storage', event => {
       if (event.storageArea === localStorage && (event.key === previewKey || event.key === null)) listener();
@@ -969,6 +988,7 @@
     editPickupOrder,
     updateOrderStatus,
     deleteOrder,
+    deleteCustomer,
     onPreviewChange,
     orderCode,
     redemptionCode,

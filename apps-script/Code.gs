@@ -180,8 +180,8 @@ function categoryRow_(groups, id) {
   return rows.find(row => text_(row[columns.ID]) === id && text_(row[columns.CategoryName]) && catalogStatus_(row, columns) !== 'Deleted');
 }
 
-function staffCategory_(value) {
-  return value === true || /^true$/i.test(text_(value));
+function staffCategory_(value, name) {
+  return !BARRAK.customCategory(name) && (value === true || /^true$/i.test(text_(value)));
 }
 
 function saveCatalogCategory(request) {
@@ -217,7 +217,7 @@ function saveCatalogCategory(request) {
     } else {
       const line = rows.indexOf(row) + 2;
       const currentName = text_(row[columns.CategoryName]);
-      const currentStaffOnly = staffCategory_(row[columns[STAFF_ONLY_HEADER]]);
+      const currentStaffOnly = staffCategory_(row[columns[STAFF_ONLY_HEADER]], currentName);
       if ((request.expectedName !== currentName && name !== currentName) ||
           (request.expectedStaffOnly !== currentStaffOnly && request.staffOnly !== currentStaffOnly)) {
         throw new Error('This category changed. Reopen it before trying again.');
@@ -259,7 +259,8 @@ function deleteCatalogCategory(categoryId, replacementId) {
     ensureItemColumns_(sheet, groups.columns, [ITEM_STATUS_HEADER]);
     const moved = [setCells_(sheet, index + 2, groups.columns[ITEM_STATUS_HEADER], ['Deleted'])];
     if (assigned.length) {
-      const hide = staffCategory_(category[groups.columns[STAFF_ONLY_HEADER]]) && !staffCategory_(replacement[groups.columns[STAFF_ONLY_HEADER]]);
+      const hide = staffCategory_(category[groups.columns[STAFF_ONLY_HEADER]], category[groups.columns.CategoryName]) &&
+        !staffCategory_(replacement[groups.columns[STAFF_ONLY_HEADER]], replacement[groups.columns.CategoryName]);
       ensureItemColumns_(items, columns, ['CategorySortNo', ...(hide ? [ITEM_STATUS_HEADER] : [])]);
       for (const row of assigned) {
         moved.push(setCells_(items, row, columns.CategoryID, [replacement[groups.columns.ID]]),
@@ -451,7 +452,7 @@ function readCatalog_(book, {
     .map(row => ({
       id: text_(row[groups.columns.ID]),
       name: text_(row[groups.columns.CategoryName]),
-      staffOnly: staffCategory_(row[groups.columns[STAFF_ONLY_HEADER]]),
+      staffOnly: staffCategory_(row[groups.columns[STAFF_ONLY_HEADER]], row[groups.columns.CategoryName]),
       sort: sortValue_(row[groups.columns.CategorySortNo])
     }))
     .sort((a, b) => a.sort - b.sort);
@@ -482,7 +483,8 @@ function readCatalog_(book, {
       id, name, categoryId, categoryName: categories.get(categoryId).name, hidden: status === 'Hidden',
       secondName: text_(row[catalog.columns.ItemSecondName]),
       imageUrl: validPhotoReference_(text_(row[catalog.columns.ItemOnlinePicture])),
-      ...(includeHidden ? { notes: text_(row[catalog.columns[ITEM_NOTES_HEADER]]) } : {}),
+      ...(includeHidden ? { notes: text_(row[catalog.columns[ITEM_NOTES_HEADER]]) }
+        : BARRAK.customCategory(categories.get(categoryId).name) ? { madeToOrder: true } : {}),
       ...sellingPrice,
       sort: sortValue_(row[catalog.columns.ItemSortNo])
     });

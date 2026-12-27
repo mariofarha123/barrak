@@ -105,6 +105,50 @@ function openCustomerSession_(value, verifier) {
   });
 }
 
+// Removes the account with its points, stamps and unused prizes. Sales, the points history and collected prizes stay
+// without the phone number, so order totals and prize stock remain right.
+function deleteCustomer(value) {
+  requireStaff_();
+  const phone = BARRAK.requirePhone(value);
+  return withWriteLock_(() => {
+    const book = openBook_();
+    const theirs = (name, headers) => {
+      const column = headers.indexOf('Phone');
+      return tableRows_(name, headers).flatMap((row, index) =>
+        row[column] && BARRAK.normalizePhone(text_(row[column])) === phone ? [{ row, line: index + 2 }] : []);
+    };
+    const orders = theirs('Orders', ORDER_HEADERS);
+    BARRAK.checkCustomerDeletion(orders.map(({ row }) => ({ status: row[2] })));
+    const changes = [];
+    const removals = [];
+    const change = (name, headers, lines, column, values) => {
+      if (!lines.length) return;
+      const sheet = writeTarget_(book, name, headers);
+      for (const { line } of lines) changes.push(setCells_(sheet, line, column, values));
+    };
+    const remove = (name, headers, lines) => {
+      if (!lines.length) return;
+      const sheetId = writeTarget_(book, name, headers).getSheetId();
+      // From the bottom up, so a removed row does not move the ones still to remove.
+      for (const { line } of [...lines].reverse()) {
+        removals.push({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: line - 1, endIndex: line } } });
+      }
+    };
+    const spins = theirs('Wheel Spins', WHEEL_SPIN_HEADERS);
+    const collected = ({ row }) => row[9] === 'Redeemed';
+    change('Orders', ORDER_HEADERS, orders, 5, ['', BARRAK.deletedCustomer]);
+    change('LoyaltyLedger', LEDGER_HEADERS, theirs('LoyaltyLedger', LEDGER_HEADERS), 1, ['']);
+    change('Wheel Spins', WHEEL_SPIN_HEADERS, spins.filter(collected), 3, ['', BARRAK.deletedCustomer]);
+    remove('Wheel Spins', WHEEL_SPIN_HEADERS, spins.filter(spin => !collected(spin)));
+    remove('Shop Visits', VISIT_HEADERS, theirs('Shop Visits', VISIT_HEADERS));
+    remove('Customers', CUSTOMER_HEADERS, theirs('Customers', CUSTOMER_HEADERS));
+    if (changes.length || removals.length) applyCommerceWrites_(book, [...changes, ...removals]);
+    CacheService.getScriptCache().removeAll([`customer-version:${phone}`, `customer-setup:${phone}`]);
+    clearAttempts_(phone);
+    return { phone, deleted: true };
+  });
+}
+
 function customerSession_(profile, verifier) {
   const token = `${Utilities.getUuid()}${Utilities.getUuid()}`;
   const version = verifier.slice(0, 32);

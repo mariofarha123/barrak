@@ -1,5 +1,5 @@
 const BARRAK = (() => {
-  const pointsPerItem = 10;
+  const pointsPerDollar = 1;
   const maxQuantity = 99;
   const maxCustomLines = 20;
   const maxCustomPrice = 100000;
@@ -177,6 +177,7 @@ const BARRAK = (() => {
     return selections.map(line => {
       const item = line?.custom ? null : byId.get(line?.itemId);
       if (line?.custom && (!custom || ++customCount > maxCustomLines)) throw new Error('Custom items can only be added by the cashier.');
+      if (item?.madeToOrder && !custom) throw new Error(`${item.name} is made to order. Ask the shop for something similar.`);
       const saved = line?.custom ? null : snapshots.get(line?.itemId);
       if (!line?.custom && !item && (!saved || line.quantity > saved.quantity)) {
         throw new Error(saved ? `${saved.name} is unavailable. Keep or reduce its saved quantity.` : 'An item is currently unavailable.');
@@ -193,6 +194,11 @@ const BARRAK = (() => {
       return { itemId: id, quantity, name: item.name, price: item.price, currency: item.currency,
         lbpPerUsd: exchangeRate ?? item.lbpPerUsd };
     });
+  }
+
+  // Customers see this category as examples of made-to-order work. They can't order from it.
+  function customCategory(name) {
+    return String(name ?? '').trim().toLowerCase() === 'custom';
   }
 
   function customItem(line) {
@@ -215,7 +221,16 @@ const BARRAK = (() => {
   }
 
   function earnedPoints(lines) {
-    return lines.reduce((total, line) => total + line.quantity, 0) * pointsPerItem;
+    // The whole order counts, and only full dollars earn: USD 5.50 gives 5 points.
+    const cents = lines.reduce((total, line) => total + (hasPrice(line) ? Math.round(line.price * 100) * line.quantity : 0), 0);
+    return Math.floor(cents * pointsPerDollar / 100);
+  }
+
+  // Orders of a deleted customer stay in the sales record under this name, without the phone number.
+  const deletedCustomer = 'Deleted customer';
+
+  function checkCustomerDeletion(orders) {
+    if (orders.some(orderActive)) throw new Error('This customer has an active order. Complete or cancel it before deleting them.');
   }
 
   function customerOrder(order) {
@@ -498,6 +513,7 @@ const BARRAK = (() => {
     if (!order || (order.kind && order.kind !== 'counter') || order.status !== 'Completed') {
       throw new Error('Only completed counter sales can earn points this way.');
     }
+    if (order.customerName === deletedCustomer) throw new Error('This sale belonged to a deleted customer.');
     if (order.customerPhone) {
       if (order.customerPhone !== phone) throw new Error('This sale already has points credited to a phone number.');
       return order;
@@ -505,10 +521,10 @@ const BARRAK = (() => {
     return { ...order, kind: 'counter', customerPhone: phone, pointsEarned: earnedPoints(order.lines), updatedAt: new Date().toISOString() };
   }
 
-  return { pointsPerItem, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone, orderActive, nextStatus, pickupEditable,
+  return { pointsPerDollar, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone, orderActive, nextStatus, pickupEditable,
     orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, hasPrice, catalogPrice, editCatalogPrice, catalogRate,
     catalogName, catalogChanges, catalogHidden, catalogNotes, customerNames,
-    orderLines, customItem, customPrice, earnedPoints, customerOrder, revisePickupOrder,
+    orderLines, customCategory, customItem, customPrice, earnedPoints, deletedCustomer, checkCustomerDeletion, customerOrder, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
     visitProgram, visitProgress, visitGift, visitCustomers,
     maxWheelSlices, wheelSetup, saveWheel, newWheelRound, wheelWins, pickWheelSlice, wheelCode, wheelCodeText, spinWheel,

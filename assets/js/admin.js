@@ -203,13 +203,12 @@
 
   function fillCategories() {
     category.fill(state.categories);
-    createCustomItemButton.hidden = !customCategory();
     byId('item-count').textContent = number.format(state.catalog.length);
     byId('category-count').textContent = number.format(state.categories.length);
   }
 
   function customCategory() {
-    return state.categories.find(entry => entry.staffOnly && entry.name.toLowerCase() === 'custom');
+    return state.categories.find(entry => BARRAK.customCategory(entry.name));
   }
 
   function categoryOptions(categories = state.categories) {
@@ -613,7 +612,7 @@
         if (orderChangePending) return;
         const quantity = replacement ? replacement.quantity : 1;
         if (replacement) orderEdit.delete(replacement.itemId);
-        orderEdit.set(item.id, { itemId: item.id, name: item.name, quantity });
+        orderEdit.set(item.id, { itemId: item.id, name: item.name, price: item.price, currency: item.currency, quantity });
         replaceLineId = undefined;
         editItemSearch.value = '';
         renderOrderEdit();
@@ -715,7 +714,8 @@
   }
 
   function canCreditSale(order) {
-    return order && (!order.kind || order.kind === 'counter') && order.status === 'Completed' && !order.customerPhone;
+    return order && (!order.kind || order.kind === 'counter') && order.status === 'Completed' && !order.customerPhone &&
+      order.customerName !== BARRAK.deletedCustomer;
   }
 
   function nextOrderLabel(order) {
@@ -882,18 +882,24 @@
     }
   }
 
+  // The Custom category is created with the first custom item.
+  const newCustomCategory = 'new-custom';
+  let customCategoryRequestId;
+
   function openAddItem(trigger, custom = null) {
     addItemForm.reset();
     itemRequestId = undefined;
     addItemTrigger = trigger;
     byId('add-item-title').textContent = custom ? 'Create custom item' : 'Add menu item';
+    byId('new-item-custom-help').hidden = !custom;
     message('add-item-error');
     message('item-added');
     newItemCategory.replaceChildren(
       new Option('Choose a category', ''),
-      ...categoryOptions()
+      ...categoryOptions(),
+      ...(custom && !custom.id ? [new Option('Custom', newCustomCategory)] : [])
     );
-    newItemCategory.value = custom?.id || category.value;
+    newItemCategory.value = custom ? custom.id || newCustomCategory : category.value;
     newItemCategory.disabled = Boolean(custom);
     addItemModal.show(trigger);
   }
@@ -919,6 +925,13 @@
     message('add-item-error');
     let result;
     try {
+      if (request.categoryId === newCustomCategory) {
+        if (!customCategory()) {
+          customCategoryRequestId ??= crypto.randomUUID();
+          state.categories = (await data.saveCatalogCategory({ name: 'Custom', staffOnly: false, requestId: customCategoryRequestId })).categories;
+        }
+        request.categoryId = customCategory().id;
+      }
       result = await data.createItem(request, file);
     } catch (error) {
       message('add-item-error', errorText(error));
@@ -972,6 +985,11 @@
     editingCategory = state.categories.find(entry => entry.id === id);
     categoryNameInput.value = editingCategory?.name || '';
     categoryStaffOnly.checked = Boolean(editingCategory?.staffOnly);
+    const custom = BARRAK.customCategory(editingCategory?.name);
+    categoryStaffOnly.closest('.form-check').hidden = custom;
+    byId('category-visibility-help').textContent = custom
+      ? 'Customers see custom items as examples and can’t order them online. Hide an item to keep it private.'
+      : 'Use this for items ordered at the counter.';
     categoryRequestId = undefined;
     byId('delete-category').hidden = !editingCategory;
     byId('category-delete-confirmation').hidden = true;
@@ -1100,7 +1118,11 @@
   function showLoyaltyCustomer(result) {
     const changedAccount = loyaltyCustomer?.phone !== result.phone || Boolean(loyaltyCustomer?.profile) !== Boolean(result.profile);
     loyaltyCustomer = result;
-    if (changedAccount) clearCustomerSetup();
+    if (changedAccount) {
+      clearCustomerSetup();
+      closeCustomerDelete();
+    }
+    byId('customer-delete').hidden = !result.profile;
     // With PIN sign-in, customers create their own account and staff only help with a forgotten PIN.
     byId('customer-setup').hidden = !data.live || (data.pinSignIn && !result.profile);
     byId('open-customer-setup').textContent = !result.profile ? 'Set up customer sign-in' : data.pinSignIn ? 'Reset customer PIN' : 'Reset customer password';
@@ -1259,7 +1281,7 @@
 
   async function refreshLoyaltyCustomer() {
     const current = loyaltyCustomer;
-    if (!current || customersView.hidden || refreshingLoyalty || redemption || redeeming) return;
+    if (!current || customersView.hidden || refreshingLoyalty || redemption || redeeming || deletingCustomer) return;
     refreshingLoyalty = true;
     try {
       const result = await data.lookupCustomer(current.phone);
@@ -1481,7 +1503,60 @@
     }
   });
 
+  let deletingCustomer = false;
+
+  function closeCustomerDelete() {
+    byId('customer-delete-confirm').hidden = true;
+    byId('open-customer-delete').hidden = false;
+    message('customer-delete-error');
+  }
+
+  byId('open-customer-delete').addEventListener('click', () => {
+    if (!loyaltyCustomer?.profile) return;
+    const name = customerName(loyaltyCustomer, loyaltyCustomer.phone);
+    message('customer-delete-error');
+    byId('customer-delete-message').textContent = `Delete ${name} (${loyaltyCustomer.phone})? Their account, points, stamps and unused prizes are removed for good. Past orders stay in your sales without the name and number.`;
+    byId('customer-delete-confirm').hidden = false;
+    byId('open-customer-delete').hidden = true;
+    byId('cancel-customer-delete').focus();
+  });
+  byId('cancel-customer-delete').addEventListener('click', () => {
+    closeCustomerDelete();
+    byId('open-customer-delete').focus();
+  });
+  byId('confirm-customer-delete').addEventListener('click', async event => {
+    if (!loyaltyCustomer?.profile || deletingCustomer || redeeming) return;
+    const button = event.currentTarget;
+    const { phone } = loyaltyCustomer;
+    const name = customerName(loyaltyCustomer, phone);
+    const controls = [button, byId('cancel-customer-delete'), lookupPhone.input, lookupPhone.country, lookupForm.querySelector('button')];
+    deletingCustomer = true;
+    controls.forEach(control => { control.disabled = true; });
+    button.textContent = 'Deleting…';
+    message('customer-delete-error');
+    try {
+      await data.deleteCustomer(phone);
+      rememberRedemption(phone, null);
+      lookupForm.reset();
+      lookupPhone.refresh();
+      clearLoyaltyLookup();
+      message('customer-feedback', `${name} was deleted.`);
+      refreshOrders();
+      barrakVisits.load(true);
+      barrakWheelAdmin.load();
+    } catch (error) {
+      message('customer-delete-error', errorText(error));
+    } finally {
+      deletingCustomer = false;
+      controls.forEach(control => { control.disabled = false; });
+      button.textContent = 'Delete customer';
+    }
+    if (!loyaltyCustomer) lookupPhone.input.focus();
+  });
+
   function clearLoyaltyLookup() {
+    byId('customer-delete').hidden = true;
+    closeCustomerDelete();
     loyaltyCustomer = undefined;
     customerHistoryLimit = customerHistoryPageSize;
     redemption = undefined;
@@ -1546,8 +1621,7 @@
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
   addItemButton.addEventListener('click', () => openAddItem(addItemButton));
   createCustomItemButton.addEventListener('click', () => {
-    const custom = customCategory();
-    if (custom) openAddItem(createCustomItemButton, custom);
+    openAddItem(createCustomItemButton, customCategory() || { id: '' });
   });
   addItemForm.addEventListener('submit', addItem);
   manageCategories.addEventListener('click', () => {
