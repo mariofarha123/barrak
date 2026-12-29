@@ -1,6 +1,8 @@
 const BARRAK = (() => {
   const pointsPerDollar = 1;
   const maxQuantity = 99;
+  const customerPinMinLength = 4;
+  const customerPinMaxLength = 6;
   const maxCustomLines = 20;
   const maxCustomPrice = 100000;
   const maxStamps = 20;
@@ -36,6 +38,12 @@ const BARRAK = (() => {
     return String(value ?? '').trim().normalize('NFKC')
       .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)))
       .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)));
+  }
+
+  function customerPin(value) {
+    if (typeof value !== 'string') return '';
+    const pin = phoneText(value);
+    return /^\d+$/.test(pin) && pin.length >= customerPinMinLength && pin.length <= customerPinMaxLength ? pin : '';
   }
 
   function normalizePhone(value) {
@@ -545,7 +553,8 @@ const BARRAK = (() => {
     return { ...order, kind: 'counter', customerPhone: phone, pointsEarned: earnedPoints(order.lines), updatedAt: new Date().toISOString() };
   }
 
-  return { pointsPerDollar, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone, orderActive, nextStatus, pickupEditable,
+  return { pointsPerDollar, maxQuantity, maxCustomLines, maxStamps, defaultStamps, noAccountMessage, phoneText, normalizePhone, requirePhone,
+    customerPin, customerPinMinLength, customerPinMaxLength, orderActive, nextStatus, pickupEditable,
     orderRevision, checkOrderRevision, nextOrderUpdate, staffQueue, hasPrice, catalogPrice, editCatalogPrice, catalogRate,
     catalogName, catalogChanges, catalogHidden, catalogNotes, customerNames,
     orderLines, customCategory, customItem, customPrice, earnedPoints, deletedCustomer, checkCustomerDeletion, customerOrder, revisePickupOrder,

@@ -170,11 +170,9 @@ function changeStaffPasswordDirect_(current, next) {
   return staffSignedIn_();
 }
 
-function newPin_(pin) {
-  const steps = typeof pin === 'string' && /^\d{6}$/.test(pin) ? new Set([...pin].slice(1).map((digit, index) => digit - pin[index])) : null;
-  if (!steps) throw new Error('Choose a PIN with 6 digits.');
-  // One repeated step means 111111, 123456 or 654321.
-  if (steps.size === 1 && Math.abs([...steps][0]) <= 1) throw new Error('Choose a PIN that is harder to guess.');
+function newPin_(value) {
+  const pin = BARRAK.customerPin(value);
+  if (!pin) throw new Error(`Choose a PIN with ${BARRAK.customerPinMinLength} to ${BARRAK.customerPinMaxLength} digits.`);
   return pin;
 }
 
@@ -194,7 +192,8 @@ function signInCustomerDirect_(details) {
   const verifier = account && customerVerifier_(account.row);
   if (!verifier) throw new Error(PIN_ERROR);
   countAttempt_(phone, 5, 'Too many wrong PINs. Try again in 15 minutes, or ask the cashier to reset your PIN.');
-  if (typeof details.password !== 'string' || !sameHash_(pinVerifier_(phone, details.password.slice(0, 20), verifier.slice(0, 32)), verifier)) {
+  const pin = BARRAK.customerPin(details.password);
+  if (!pin || !sameHash_(pinVerifier_(phone, pin, verifier.slice(0, 32)), verifier)) {
     throw new Error(PIN_ERROR);
   }
   clearAttempts_(phone);

@@ -69,7 +69,9 @@
     },
     'setup-code': input => /^[a-f\d]{10}$/i.test(input.value.trim()) ? '' : 'Enter the 10-character code from the cashier.',
     'customer-password': input => {
-      if (data.pinSignIn) return /^\d{6}$/.test(BARRAK.phoneText(input.value)) ? '' : 'Enter your 6-digit PIN.';
+      if (data.pinSignIn) {
+        return BARRAK.customerPin(input.value) ? '' : `Enter a PIN with ${BARRAK.customerPinMinLength} to ${BARRAK.customerPinMaxLength} digits.`;
+      }
       if (!input.value.trim()) return 'Enter your password.';
       const length = Array.from(input.value.normalize('NFC')).length;
       return length > 128 || (signInMode !== 'sign-in' && length < 15) ? 'Use 15 to 128 characters.' : '';
@@ -467,7 +469,8 @@
     signInButton.disabled = true;
     signInButton.textContent = 'Signing in…';
     try {
-      const details = { phone: phone.number(), password: data.pinSignIn ? BARRAK.phoneText(byId('customer-password').value) : byId('customer-password').value };
+      const password = byId('customer-password').value;
+      const details = { phone: phone.number(), password: data.pinSignIn ? BARRAK.customerPin(password) : password };
       const profile = signInMode === 'sign-in' ? await data.signInCustomer(details) : await data.activateCustomerAccount({
         ...details, mode: signInMode, code: byId('setup-code').value,
         firstName: byId('first-name').value, lastName: byId('last-name').value
@@ -1137,10 +1140,10 @@
   }
   if (data.pinSignIn) {
     byId('customer-password-label').textContent = 'PIN';
-    byId('customer-password-help').textContent = 'Choose 6 digits you will remember.';
+    byId('customer-password-help').textContent = `Choose ${BARRAK.customerPinMinLength} to ${BARRAK.customerPinMaxLength} digits you will remember.`;
     byId('reset-password').textContent = 'Forgot PIN?';
     byId('customer-password').inputMode = 'numeric';
-    byId('customer-password').maxLength = 6;
+    byId('customer-password').maxLength = BARRAK.customerPinMaxLength;
   }
   setSignInMode('sign-in');
   if (!data.currentCustomer()) data.prepare();
