@@ -20,6 +20,7 @@
   const sessionStore = direct ? localStorage : sessionStorage;
   const photoTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
   const photoRefPattern = /^photo:([a-z\d_-]+)$/i;
+  const pickupHour = new Intl.DateTimeFormat('en-GB', { timeZone: BARRAK.pickupTimeZone, hour: 'numeric', hourCycle: 'h23' });
   let workbook;
   let gatewaySession;
   let freshShop;
@@ -138,7 +139,7 @@
     return {
       images: {}, orders: [], redemptions: [], createdItems: [], customers: {}, customerPointAdjustments: {}, deletedOrders: {},
       prices: {}, catalogEdits: {}, catalogCategories: {},
-      exchangeRate: null,
+      exchangeRate: null, pickupOrdersPaused: false,
       visitProgram: null, visitEvents: [], wheel: null, wheelSpins: [],
       ...JSON.parse(localStorage.getItem(previewKey))
     };
@@ -189,7 +190,7 @@
 
     await loadWorkbook();
     const state = previewState();
-    return { ...previewCatalog(state, true), orders: BARRAK.staffQueue(state.orders) };
+    return { ...previewCatalog(state, true), orders: BARRAK.staffQueue(state.orders), pickupOrdering: previewPickupOrdering(state) };
   }
 
   function liveSession() {
@@ -333,7 +334,7 @@
     const state = previewState();
     const customer = currentCustomer(state);
     if (!customer) throw new Error('Sign in to see your menu and points.');
-    return { ...previewCatalog(state), ...customerActivity(state, customer.phone) };
+    return { ...previewCatalog(state), ...customerActivity(state, customer.phone), pickupOrdering: previewPickupOrdering(state) };
   }
 
   async function loadActivity() {
@@ -341,7 +342,7 @@
     const state = previewState();
     const customer = currentCustomer(state);
     if (!customer) throw new Error('Sign in to continue.');
-    return { ...customerActivity(state, customer.phone), exchangeRate: state.exchangeRate };
+    return { ...customerActivity(state, customer.phone), exchangeRate: state.exchangeRate, pickupOrdering: previewPickupOrdering(state) };
   }
 
   async function loadStaffActivity() {
@@ -350,7 +351,24 @@
       return Array.isArray(result) ? { orders: result } : result;
     }
     const state = previewState();
-    return { orders: BARRAK.staffQueue(state.orders), exchangeRate: state.exchangeRate };
+    return { orders: BARRAK.staffQueue(state.orders), exchangeRate: state.exchangeRate, pickupOrdering: previewPickupOrdering(state) };
+  }
+
+  function pickupClosure(paused, time = Date.now()) {
+    return BARRAK.pickupClosure(paused, Number(pickupHour.format(time)));
+  }
+
+  function previewPickupOrdering(state) {
+    return { paused: state.pickupOrdersPaused === true, checkedAt: Date.now() };
+  }
+
+  async function savePickupOrdering(paused) {
+    if (bridge) return callGoogle('savePickupOrdering', paused);
+    if (typeof paused !== 'boolean') throw new Error('Choose whether to pause or resume online orders.');
+    return updatePreview(state => {
+      state.pickupOrdersPaused = paused;
+      return previewPickupOrdering(state);
+    });
   }
 
   async function saveExchangeRate(rate, expected) {
@@ -852,7 +870,12 @@
 
       const lines = BARRAK.orderLines(previewCatalog(state, kind === 'counter').items, request.lines, { custom: kind === 'counter', exchangeRate: state.exchangeRate })
         .map(line => line.custom && photos.has(line.itemId) ? { ...line, photoRef: photos.get(line.itemId) } : line);
-      const order = { id: request.id, savedAt: new Date().toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
+      const now = new Date();
+      if (kind === 'customer') {
+        const closed = pickupClosure(state.pickupOrdersPaused, now);
+        if (closed) throw new Error(closed);
+      }
+      const order = { id: request.id, savedAt: now.toISOString(), status: kind === 'customer' ? 'Open' : 'Completed', kind, lines };
       if (phone) {
         order.pointsEarned = BARRAK.earnedPoints(lines);
         order.customerPhone = phone;
@@ -975,6 +998,8 @@
     loadShop,
     loadActivity,
     loadStaffActivity,
+    pickupClosure,
+    savePickupOrdering,
     saveExchangeRate,
     loadVisitDashboard,
     saveVisitProgram,

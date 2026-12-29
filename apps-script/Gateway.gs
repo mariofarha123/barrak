@@ -45,6 +45,7 @@ function gatewayActions_() {
     staffActions: {
       getDashboard, getStaffOrders, saveExchangeRate, createItem, saveItemPrice, saveItemPhoto, saveCatalogItem, deleteCatalogItem, getItemPhoto, lookupCustomer,
       saveCatalogCategory, deleteCatalogCategory,
+      savePickupOrdering,
       completeCounterSale, creditCounterSale, redeemPoints, editPickupOrder, updateOrderStatus, deleteOrder,
       getVisitDashboard, saveVisitProgram, saveVisitQr, redeemVisitGift,
       getWheelDashboard, saveWheel, startWheelRound, redeemWheelPrize, deleteCustomer, issueCustomerSetup: issueCustomerSetup_

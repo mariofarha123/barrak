@@ -13,6 +13,7 @@ function tableGroups_() {
   return {
     shop: {
       Customers: CUSTOMER_HEADERS.length + 1, Orders: ORDER_HEADERS.length, LoyaltyLedger: LEDGER_HEADERS.length,
+      [PICKUP_ORDERING_SHEET]: PICKUP_ORDERING_HEADERS.length,
       'Visit Program': VISIT_PROGRAM_HEADERS.length + 1, 'Shop Visits': VISIT_HEADERS.length,
       'Wheel Setup': WHEEL_SETUP_HEADERS.length, 'Wheel Slices': WHEEL_SLICE_HEADERS.length, 'Wheel Spins': WHEEL_SPIN_HEADERS.length
     },

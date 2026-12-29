@@ -7,6 +7,30 @@ const BARRAK = (() => {
   // Until staff save their own stamp card, customers see this many empty stamps.
   const defaultStamps = 7;
   const noAccountMessage = 'No account for this number. Help the customer set up their account, then credit the saved sale.';
+  const pickupTimeZone = 'Asia/Beirut';
+  const pickupHours = '9:00 AM to 10:00 PM Beirut time';
+  const pickupPausedMessage = 'Online pickup orders are temporarily paused.';
+  const pickupClosedMessage = `Online pickup orders are closed. Daily hours are ${pickupHours}.`;
+  const reservedCategoryPaths = ['admin', 'api', 'apps-script', 'assets', 'data', 'dist', 'index', 'scripts', '404'];
+
+  function pickupClosure(paused, hour) {
+    if (paused === true) return pickupPausedMessage;
+    return hour >= 9 && hour < 22 ? '' : pickupClosedMessage;
+  }
+
+  function categoryPaths(categories) {
+    const used = new Set(reservedCategoryPaths);
+    const paths = new Map();
+    for (const { id, name } of [...categories].sort((a, b) => a.id.localeCompare(b.id))) {
+      const base = name.normalize('NFKD').toLowerCase().replace(/\p{M}+/gu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'menu-category';
+      let path = base;
+      for (let suffix = 2; used.has(path); suffix += 1) path = `${base}-${suffix}`;
+      used.add(path);
+      paths.set(id, path);
+    }
+    return paths;
+  }
 
   function phoneText(value) {
     return String(value ?? '').trim().normalize('NFKC')
@@ -526,6 +550,7 @@ const BARRAK = (() => {
     catalogName, catalogChanges, catalogHidden, catalogNotes, customerNames,
     orderLines, customCategory, customItem, customPrice, earnedPoints, deletedCustomer, checkCustomerDeletion, customerOrder, revisePickupOrder,
     requirePointsAmount, requireRecordId, linkCounterSale, validateExchangeRateChange,
+    pickupTimeZone, pickupHours, pickupPausedMessage, pickupClosedMessage, pickupClosure, categoryPaths,
     visitProgram, visitProgress, visitGift, visitCustomers,
     maxWheelSlices, wheelSetup, saveWheel, newWheelRound, wheelWins, pickWheelSlice, wheelCode, wheelCodeText, spinWheel,
     wheelStatus, customerSpin, customerWheel, wheelDashboard, redeemWheelPrize };

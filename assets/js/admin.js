@@ -40,6 +40,13 @@
   const addItemDialog = byId('add-item-modal');
   const addItemModal = bootstrap.Modal.getOrCreateInstance(addItemDialog);
   const catalogSettings = byId('catalog-settings');
+  const managePickupOrdering = byId('manage-pickup-ordering');
+  const pickupOrderingDialog = byId('pickup-ordering-modal');
+  const pickupOrderingModal = bootstrap.Modal.getOrCreateInstance(pickupOrderingDialog);
+  const pickupOrderingButton = byId('toggle-pickup-ordering');
+  let pickupOrdering;
+  let pickupOrderingVersion = 0;
+  let savingPickupOrdering = false;
   const addItemButton = byId('add-item');
   const createCustomItemButton = byId('create-custom-item');
   const saveItemButton = byId('save-item');
@@ -92,6 +99,7 @@
   const categoryChoice = byId('category-choice');
   const categoryNameInput = byId('category-name');
   const categoryStaffOnly = byId('category-staff-only');
+  const categoryLinkUrl = byId('category-link-url');
   const categoryMove = byId('category-move');
   const saveCategoryButton = byId('save-category');
   const arrangeCategories = byId('arrange-categories');
@@ -939,9 +947,13 @@
 
   async function load() {
     const rateVersion = exchangeRateVersion;
+    const pickupVersion = pickupOrderingVersion;
     // The last dashboard seen on this device shows straight away and stays usable while the latest one loads.
     const saved = !state.loaded && data.savedDashboard();
-    if (saved) showDashboardData(saved);
+    if (saved) {
+      showDashboardData(saved);
+      setPickupOrdering(saved.pickupOrdering);
+    }
     const version = queueVersion;
     state.loading = !saved;
     byId('refresh').disabled = true;
@@ -955,6 +967,7 @@
       const orders = version === queueVersion && !orderChangePending ? result.orders : state.orders;
       const exchangeRate = rateVersion === exchangeRateVersion ? result.exchangeRate : undefined;
       showDashboardData({ ...result, orders, exchangeRate });
+      if (!savingPickupOrdering && pickupVersion === pickupOrderingVersion) setPickupOrdering(result.pickupOrdering);
       announce('Data loaded.');
     } catch (error) {
       message('load-error', errorText(error));
@@ -980,11 +993,48 @@
     state.orders = orders;
     setDisplayedExchangeRate(exchangeRate);
     state.loaded = true;
-    for (const control of [search, sort, catalogVisibility, catalogSettings, manageCategories, arrangeCategories]) control.disabled = false;
+    for (const control of [search, sort, catalogVisibility, catalogSettings, manageCategories, arrangeCategories, managePickupOrdering]) {
+      control.disabled = false;
+    }
     byId('catalog-loading')?.setAttribute('hidden', '');
     fillCategories();
     renderCatalog();
     renderOrders();
+  }
+
+  function setPickupOrdering(settings) {
+    if (typeof settings?.paused !== 'boolean') return;
+    pickupOrdering = settings;
+    renderPickupOrdering();
+  }
+
+  function renderPickupOrdering() {
+    let caption = 'Online ordering settings are unavailable.';
+    if (pickupOrdering?.paused) caption = 'Online orders paused';
+    else if (pickupOrdering) caption = data.pickupClosure(false) ? 'Outside pickup hours' : 'Accepting pickup orders';
+    const status = byId('pickup-ordering-status');
+    if (status.textContent !== caption) status.textContent = caption;
+    managePickupOrdering.textContent = pickupOrdering?.paused ? 'Online ordering · Paused' : 'Online ordering';
+    pickupOrderingButton.disabled = !pickupOrdering || savingPickupOrdering;
+    pickupOrderingButton.textContent = savingPickupOrdering ? 'Saving…'
+      : pickupOrdering?.paused ? 'Resume online orders' : 'Pause online orders';
+  }
+
+  async function togglePickupOrdering() {
+    if (pickupOrderingButton.disabled) return;
+    savingPickupOrdering = true;
+    message('pickup-ordering-feedback');
+    renderPickupOrdering();
+    try {
+      setPickupOrdering(await data.savePickupOrdering(!pickupOrdering.paused));
+    } catch (error) {
+      message('pickup-ordering-feedback', errorText(error));
+    } finally {
+      pickupOrderingVersion += 1;
+      savingPickupOrdering = false;
+      renderPickupOrdering();
+      pickupOrderingButton.focus();
+    }
   }
 
   function setDisplayedExchangeRate(rate) {
@@ -1141,6 +1191,11 @@
     byId('category-visibility-help').textContent = custom
       ? 'Customers see custom items as examples and can’t order them online. Hide an item to keep it private.'
       : 'Use this for items ordered at the counter.';
+    const publicCategories = state.categories.filter(entry => barrakCatalog.customerCategory(entry, state.catalog));
+    const path = BARRAK.categoryPaths(publicCategories).get(id);
+    byId('category-customer-link').hidden = !path;
+    categoryLinkUrl.value = path ? new URL(encodeURIComponent(path), data.siteUrl()).href : '';
+    message('category-link-copy-status');
     categoryRequestId = undefined;
     byId('delete-category').hidden = !editingCategory;
     byId('category-delete-confirmation').hidden = true;
@@ -1289,7 +1344,7 @@
       const { count, stamps, target, ready } = result.visits || {};
       updateCustomerDirectory(directoryAccounts.map(account => account.phone === result.phone ? {
         ...account, count: count ?? account.count, stamps: stamps ?? account.stamps, target: target ?? account.target,
-        ready: ready ?? account.ready, balance: result.balance, pending: result.pending, orderCount: result.orders?.length ?? 0
+        ready: ready ?? account.ready, balance: result.balance, pending: result.pending
       } : account));
     }
     redemptionForm.hidden = !redemption && (!result.profile || result.balance < 1);
@@ -1445,9 +1500,7 @@
       stamps.append(barrakVisits.stampLabel(account));
       const visits = make('td', 'cell-visits', number.format(account.count));
       visits.dataset.label = 'Visits';
-      const orders = make('td', 'cell-order-count', account.orderCount === undefined ? '—' : number.format(account.orderCount));
-      orders.dataset.label = 'Orders';
-      const action = make('td', 'cell-actions text-end');
+      const action = make('td', 'cell-actions');
       const open = make('button', 'btn btn-soft btn-sm', 'View account');
       open.type = 'button';
       open.dataset.customerPhone = account.phone;
@@ -1461,7 +1514,7 @@
         lookupLoyaltyCustomer(() => account.phone);
       });
       action.append(open);
-      row.append(identity, points, stamps, visits, orders, action);
+      row.append(identity, points, stamps, visits, action);
       rows.append(row);
     }
     const focusedPhone = directoryList.contains(document.activeElement) ? document.activeElement.dataset.customerPhone : '';
@@ -1490,7 +1543,6 @@
         return {
           balance: profile.balance ?? prior?.balance,
           pending: profile.pending ?? prior?.pending,
-          orderCount: profile.orderCount ?? prior?.orderCount,
           phone: profile.phone,
           name: customerName({ profile, phone: profile.phone }, 'Customer'),
           count: profile.count, stamps: profile.stamps, target: profile.target, ready: profile.ready
@@ -1681,9 +1733,11 @@
     if (refreshingOrders || state.loading || state.saving || orderChangePending || redeeming) return;
     const version = queueVersion;
     const rateVersion = exchangeRateVersion;
+    const pickupVersion = pickupOrderingVersion;
     refreshingOrders = true;
     try {
-      const { orders, exchangeRate } = await data.loadStaffActivity();
+      const { orders, exchangeRate, pickupOrdering: settings } = await data.loadStaffActivity();
+      if (!savingPickupOrdering && pickupVersion === pickupOrderingVersion) setPickupOrdering(settings);
       if (!savingExchangeRate && rateVersion === exchangeRateVersion && setDisplayedExchangeRate(exchangeRate)) {
         renderExchangeRate();
         renderCatalog();
@@ -1978,6 +2032,15 @@
     message('exchange-rate-feedback');
   });
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
+  byId('pickup-ordering-hours').textContent = `Daily pickup hours are ${BARRAK.pickupHours}.`;
+  managePickupOrdering.addEventListener('click', () => {
+    message('pickup-ordering-feedback');
+    renderPickupOrdering();
+    pickupOrderingModal.show(catalogSettings);
+  });
+  pickupOrderingButton.addEventListener('click', togglePickupOrdering);
+  pickupOrderingDialog.addEventListener('hide.bs.modal', event => { if (savingPickupOrdering) event.preventDefault(); });
+  pickupOrderingDialog.addEventListener('hidden.bs.modal', () => catalogSettings.focus());
   addItemButton.addEventListener('click', () => openAddItem());
   createCustomItemButton.addEventListener('click', () => {
     openAddItem(customCategory() || { id: '' });
@@ -1992,6 +2055,18 @@
   });
   categoryModalElement.addEventListener('hidden.bs.modal', () => catalogSettings.focus());
   categoryChoice.addEventListener('change', () => showCategoryEditor(categoryChoice.value));
+  byId('copy-category-link').addEventListener('click', async () => {
+    const link = categoryLinkUrl.value;
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      if (categoryLinkUrl.value === link) message('category-link-copy-status', 'Customer link copied.');
+    } catch {
+      if (categoryLinkUrl.value !== link) return;
+      categoryLinkUrl.select();
+      message('category-link-copy-status', 'Link selected. Copy it from the field.');
+    }
+  });
   categoryForm.addEventListener('input', () => { categoryRequestId = undefined; });
   categoryForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -2400,7 +2475,6 @@
 
   async function start() {
     if (!(await openStaffDashboard())) return;
-    byId('source-name').textContent = data.source;
     data.onPreviewChange(refreshDashboard);
     if (data.live) {
       const refreshWhenVisible = () => { if (!document.hidden) refreshDashboard(); };

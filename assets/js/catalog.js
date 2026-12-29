@@ -3,6 +3,11 @@ const barrakCatalog = (() => {
     style: 'currency', currency: 'LBP', currencyDisplay: 'code', maximumFractionDigits: 0
   });
 
+  function customerCategory(entry, items) {
+    return !entry.staffOnly && (!BARRAK.customCategory(entry.name) ||
+      items.some(item => item.categoryId === entry.id && !item.hidden));
+  }
+
   function showPrice(card, { price, currency, lbpPerUsd }, exchangeRate) {
     const labelUsd = card.querySelector('.item-price');
     card.querySelector('.item-prices').hidden = false;
@@ -161,5 +166,5 @@ const barrakCatalog = (() => {
     return observer;
   }
 
-  return { filters, photos, showPrice, stampSlots };
+  return { customerCategory, filters, photos, showPrice, stampSlots };
 })();

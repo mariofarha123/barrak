@@ -5,12 +5,14 @@ const REDEMPTION_REASON = 'redemption';
 const TIMESTAMP_HEADERS = ['SavedAt', 'UpdatedAt', 'VerifiedAt', 'RecordedAt', 'RoundStartedAt', 'SpunAt', 'ValidUntil', 'RedeemedAt'];
 const TIMESTAMP_FORMAT = 'mmm d, yyyy h:mm am/pm';
 const TIMESTAMP_ZONE = 'Asia/Beirut';
+const PICKUP_ORDERING_SHEET = 'Online Order Settings';
+const PICKUP_ORDERING_HEADERS = ['Status'];
 
 function getStaffOrders(includeExchangeRate) {
   requireStaff_();
   const book = openBook_();
   const orders = BARRAK.staffQueue(readOrders_(book));
-  return includeExchangeRate === true ? { orders, exchangeRate: readExchangeRate_(book) } : orders;
+  return includeExchangeRate === true ? { orders, exchangeRate: readExchangeRate_(book), pickupOrdering: pickupOrdering_() } : orders;
 }
 
 function getCustomerDashboard(token) {
@@ -21,6 +23,7 @@ function getCustomerDashboard(token) {
     categories,
     items,
     exchangeRate: readExchangeRate_(book),
+    pickupOrdering: pickupOrdering_(),
     ...customerActivity_(book, phone)
   };
 }
@@ -28,7 +31,25 @@ function getCustomerDashboard(token) {
 function getCustomerActivity(token) {
   const phone = sessionPhone_(token);
   const book = openBook_();
-  return { ...customerActivity_(book, phone), exchangeRate: readExchangeRate_(book) };
+  return { ...customerActivity_(book, phone), exchangeRate: readExchangeRate_(book), pickupOrdering: pickupOrdering_() };
+}
+
+function pickupOrdering_() {
+  const paused = tableRows_(PICKUP_ORDERING_SHEET, PICKUP_ORDERING_HEADERS)[0]?.[0] === 'Paused';
+  return { paused, checkedAt: Date.now() };
+}
+
+function savePickupOrdering(paused) {
+  requireStaff_();
+  if (typeof paused !== 'boolean') throw new Error('Choose whether to pause or resume online orders.');
+  return withWriteLock_(() => {
+    const current = pickupOrdering_();
+    if (paused === current.paused) return current;
+    const book = openBook_();
+    const sheet = writeTarget_(book, PICKUP_ORDERING_SHEET, PICKUP_ORDERING_HEADERS);
+    applyCommerceWrites_(book, [setCells_(sheet, 2, 0, [paused ? 'Paused' : 'Scheduled'])]);
+    return { paused, checkedAt: Date.now() };
+  });
 }
 
 function lookupCustomer(value) {
@@ -212,7 +233,13 @@ function writeOrder_(request, kind, phone, status) {
     const contents = orderContents_(lines);
     const pointsEarned = phone ? BARRAK.earnedPoints(lines) : 0;
     const customerName = customer ? accountName_(customer) : '';
-    const savedAt = new Date().toISOString();
+    const now = new Date();
+    if (kind === 'customer') {
+      const hour = Number(Utilities.formatDate(now, BARRAK.pickupTimeZone, 'H'));
+      const closed = BARRAK.pickupClosure(pickupOrdering_().paused, hour);
+      if (closed) throw new Error(closed);
+    }
+    const savedAt = now.toISOString();
     const order = { id, savedAt, status, lines, kind, customerPhone: phone, customerName, pointsEarned, pointsSpent: 0, updatedAt: savedAt };
     const sheet = writeTarget_(book, 'Orders', ORDER_HEADERS);
     const time = new Date(savedAt);

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="../assets/vendor/bootstrap.css">
   <link rel="stylesheet" href="../assets/css/theme.css?v=20261228">
   <link rel="stylesheet" href="../assets/css/icons.css?v=20261229.4">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=20261229.4">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=20261229.7">
 </head>
 <body data-page="catalog">
   <main class="staff-sign-in" id="staff-sign-in" tabindex="-1" hidden>
@@ -89,7 +89,6 @@
             <p class="breadcrumb-line text-small"><span>Admin</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="page-crumb">Catalog</strong></p>
           </div>
           <div class="header-actions">
-            <span class="source-label text-small" id="source-label"><i class="bi bi-database" aria-hidden="true"></i><span id="source-name">Loading data</span></span>
             <button class="btn btn-soft header-sign-out" id="staff-change-password" type="button" aria-label="Change password" title="Change password" hidden>
               <i class="bi bi-person" aria-hidden="true"></i><span class="header-action-label">Change password</span>
             </button>
@@ -139,6 +138,8 @@
                     <li><button class="dropdown-item" id="arrange-categories" type="button" aria-haspopup="dialog" disabled>Arrange categories</button></li>
                     <li><button class="dropdown-item" id="create-custom-item" type="button" aria-haspopup="dialog" disabled>Create custom item</button></li>
                     <li><button class="dropdown-item" id="add-item" type="button" aria-haspopup="dialog" disabled>Add item</button></li>
+                    <li><hr class="dropdown-divider"></li>
+                    <li><button class="dropdown-item" id="manage-pickup-ordering" type="button" aria-haspopup="dialog" disabled>Online ordering</button></li>
                   </ul>
                 </div>
               </div>
@@ -238,7 +239,7 @@
           <div class="table-responsive" id="customer-directory-table" hidden>
             <table class="table stack-table customer-table mb-0">
               <thead>
-                <tr><th scope="col">Customer</th><th scope="col">Points</th><th scope="col">Stamp card</th><th scope="col">Visits</th><th scope="col">Orders</th><th scope="col"><span class="visually-hidden">Account</span></th></tr>
+                <tr><th scope="col">Customer</th><th scope="col">Points</th><th scope="col">Stamp card</th><th scope="col">Visits</th><th scope="col"><span class="visually-hidden">Account</span></th></tr>
               </thead>
               <tbody id="customer-directory-list"></tbody>
             </table>
@@ -424,16 +425,16 @@
         </section>
       </main>
 
-      <nav class="tab-bar" aria-label="Admin sections">
-        <button class="tab-link active" type="button" data-view="catalog" aria-current="page"><i class="bi bi-grid" aria-hidden="true"></i><span>Catalog</span></button>
-        <button class="tab-link" type="button" data-view="orders"><i class="bi bi-receipt" aria-hidden="true"></i><span>Orders</span>
-          <span class="nav-count" hidden><span class="nav-count-number"></span><span class="visually-hidden"> active</span></span></button>
-        <button class="tab-link" type="button" data-view="customers"><i class="bi bi-person" aria-hidden="true"></i><span>Customers</span></button>
-        <button class="tab-link" type="button" data-view="visits"><i class="bi bi-qr-code" aria-hidden="true"></i><span>Visits</span></button>
-        <button class="tab-link" type="button" data-view="wheel"><i class="bi bi-gift" aria-hidden="true"></i><span>Wheel</span></button>
-        <button class="tab-link" type="button" data-view="exchange-rate"><i class="bi bi-currency-exchange" aria-hidden="true"></i><span>Rate</span></button>
-      </nav>
     </div>
+    <nav class="tab-bar" aria-label="Admin sections">
+      <button class="tab-link active" type="button" data-view="catalog" aria-current="page"><i class="bi bi-grid" aria-hidden="true"></i><span>Catalog</span></button>
+      <button class="tab-link" type="button" data-view="orders"><i class="bi bi-receipt" aria-hidden="true"></i><span>Orders</span>
+        <span class="nav-count" hidden><span class="nav-count-number"></span><span class="visually-hidden"> active</span></span></button>
+      <button class="tab-link" type="button" data-view="customers"><i class="bi bi-person" aria-hidden="true"></i><span>Customers</span></button>
+      <button class="tab-link" type="button" data-view="visits"><i class="bi bi-qr-code" aria-hidden="true"></i><span>Visits</span></button>
+      <button class="tab-link" type="button" data-view="wheel"><i class="bi bi-gift" aria-hidden="true"></i><span>Wheel</span></button>
+      <button class="tab-link" type="button" data-view="exchange-rate"><i class="bi bi-currency-exchange" aria-hidden="true"></i><span>Rate</span></button>
+    </nav>
   </div>
 
   <div class="modal fade" id="customer-modal" tabindex="-1" aria-labelledby="customer-modal-title" aria-hidden="true">
@@ -779,6 +780,26 @@
     </div>
   </div>
 
+  <div class="modal fade" id="pickup-ordering-modal" tabindex="-1" aria-labelledby="pickup-ordering-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="pickup-ordering-title">Online ordering</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="subtitle mb-1" id="pickup-ordering-status" role="status"></p>
+          <p class="text-small text-muted-brand mb-2" id="pickup-ordering-hours"></p>
+          <p class="text-small mb-0">Pausing closes online pickup orders until you resume them.</p>
+          <p class="text-small order-message" id="pickup-ordering-feedback" role="alert" hidden></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-brand" id="toggle-pickup-ordering" type="button" disabled>Pause online orders</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="category-layout-modal" tabindex="-1" aria-labelledby="category-layout-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <div class="modal-content">
@@ -817,6 +838,14 @@
             <label class="form-check-label" for="category-staff-only">Staff only</label>
           </div>
           <p class="text-small text-muted-brand mb-0" id="category-visibility-help">Use this for custom cakes and items ordered at the counter.</p>
+          <div class="border-top mt-3 pt-3" id="category-customer-link" hidden>
+            <label class="form-label" for="category-link-url">Customer link</label>
+            <div class="input-group" dir="ltr">
+              <input class="form-control" id="category-link-url" type="url" readonly>
+              <button class="btn btn-soft" id="copy-category-link" type="button">Copy link</button>
+            </div>
+            <p class="text-small text-muted-brand mt-2 mb-0" id="category-link-copy-status" role="status" hidden></p>
+          </div>
           <div class="border-top mt-3 pt-3" id="category-delete-confirmation" hidden>
             <p class="text-small mb-2" id="category-delete-message"></p>
             <div id="category-move-fields" class="mb-2" hidden>
@@ -932,17 +961,17 @@
 
   <script src="../assets/vendor/bootstrap.js"></script>
   <script src="../assets/vendor/libphonenumber.js"></script>
-  <script src="../assets/js/workflow.js?v=20261228"></script>
+  <script src="../assets/js/workflow.js?v=20261229.8"></script>
   <script src="../assets/js/select.js?v=20261228"></script>
   <script src="../assets/js/phone.js?v=20261228"></script>
   <script src="../assets/js/config.js?v=20261228"></script>
-  <script src="../assets/js/data.js?v=20261229.3"></script>
-  <script src="../assets/js/catalog.js?v=20261228"></script>
+  <script src="../assets/js/data.js?v=20261229.5"></script>
+  <script src="../assets/js/catalog.js?v=20261229.6"></script>
   <script src="../assets/vendor/qrcode.js"></script>
   <script src="../assets/vendor/jsqr.js"></script>
   <script src="../assets/js/wheel.js?v=20261228"></script>
   <script src="../assets/js/admin-visits.js?v=20261229.3"></script>
   <script src="../assets/js/admin-wheel.js?v=20261229.3"></script>
-  <script src="../assets/js/admin.js?v=20261229.4"></script>
+  <script src="../assets/js/admin.js?v=20261229.8"></script>
 </body>
 </html>

@@ -17,6 +17,7 @@ const activationCodePattern = /^[A-F0-9]{10}$/;
 const staffMethods = new Set([
   'getDashboard', 'getStaffOrders', 'saveExchangeRate', 'createItem', 'saveItemPrice', 'saveItemPhoto', 'saveCatalogItem', 'deleteCatalogItem', 'getItemPhoto', 'lookupCustomer',
   'saveCatalogCategory', 'deleteCatalogCategory',
+  'savePickupOrdering',
   'completeCounterSale', 'creditCounterSale', 'redeemPoints', 'editPickupOrder', 'updateOrderStatus', 'deleteOrder',
   'getVisitDashboard', 'saveVisitProgram', 'saveVisitQr', 'redeemVisitGift',
   'getWheelDashboard', 'saveWheel', 'startWheelRound', 'redeemWheelPrize', 'deleteCustomer', 'issueCustomerSetup'

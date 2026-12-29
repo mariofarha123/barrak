@@ -48,8 +48,10 @@
       </div>
       <section class="sign-in-card" aria-labelledby="sign-in-title">
         <p class="sign-in-visit" id="sign-in-visit" hidden><i class="bi bi-cup-hot-fill" aria-hidden="true"></i><span id="sign-in-visit-text">Sign in to collect today’s stamp.</span></p>
+        <p class="sign-in-visit" id="sign-in-category-link" hidden>Sign in to view the shared menu category.</p>
         <h1 class="sign-in-title" id="sign-in-title">Sign in</h1>
         <p class="sign-in-intro" id="sign-in-intro">Use your phone number to find your orders and rewards.</p>
+        <p class="sign-in-help" id="sign-in-pickup-hours"></p>
         <form id="sign-in-form" novalidate>
           <fieldset id="sign-in-details">
             <legend class="visually-hidden">Your phone number</legend>
@@ -112,6 +114,7 @@
         <div class="shop-heading-copy">
           <h1 class="shop-title" id="shop-title" tabindex="-1">Pickup menu</h1>
           <p class="shop-subtitle"><i class="bi bi-geo-alt" aria-hidden="true"></i> Deir El Ahmar · Order ahead, pay at pickup.</p>
+          <p class="text-small text-muted-brand mt-1 mb-0" id="shop-pickup-hours"></p>
         </div>
         <div class="shop-rewards-bar">
           <button class="btn rewards-trigger" id="view-points" type="button" data-bs-toggle="offcanvas" data-bs-target="#shop-rewards" aria-controls="shop-rewards" aria-haspopup="dialog">
@@ -142,6 +145,7 @@
         <p class="mb-0" id="active-pickup-status" role="status"></p>
         <button class="btn btn-soft btn-sm" type="button" data-bs-toggle="offcanvas" data-bs-target="#shop-orders" aria-controls="shop-orders">Track order</button>
       </aside>
+      <p class="alert tone-cream text-small mb-3" id="shop-pickup-closed" role="status" hidden></p>
       <div class="shop-filters">
         <label class="shop-search">
           <i class="bi bi-search" aria-hidden="true"></i>
@@ -151,6 +155,7 @@
         <span class="text-small text-muted-brand d-none d-sm-inline" id="shop-results" role="status">Loading menu…</span>
       </div>
       <nav class="nav filter-tabs" id="shop-category" aria-label="Menu categories"></nav>
+      <p class="text-small text-muted-brand mb-2" id="shop-category-link-status" role="status" hidden></p>
       <div class="shop-menu-grid" id="shop-menu-loading" aria-hidden="true" hidden><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div><div class="loading-card"></div></div>
       <div class="shop-menu-grid" id="shop-menu"></div>
       <div class="card shop-empty" id="shop-menu-empty" hidden>
@@ -281,7 +286,7 @@
       <div class="shop-empty" id="shop-cart-empty">
         <i class="bi bi-bag" aria-hidden="true"></i>
         <h3 class="subtitle">Your order is empty</h3>
-        <p class="copy text-muted-brand mb-0">Add an item from the menu to get started.</p>
+        <p class="copy text-muted-brand mb-0" id="shop-cart-empty-help">Add an item from the menu to get started.</p>
       </div>
       <ul class="cart-lines" id="shop-cart-lines" aria-label="Order items" hidden></ul>
     </div>
@@ -296,6 +301,7 @@
           <dd class="text-small fw-bold" id="cart-points">0</dd>
         </div>
       </dl>
+      <p class="text-small text-muted-brand mb-2" id="cart-pickup-closed" role="status" hidden></p>
       <button class="btn btn-brand w-100" id="submit-shop-order" type="button" disabled>Place pickup order</button>
       <p class="text-small text-muted-brand mt-2 mb-0"><span id="cart-pickup-customer"></span> · Pick up and pay in store.</p>
       <p class="text-small shop-form-error mt-2 mb-0" id="cart-error" role="alert" hidden></p>
@@ -366,13 +372,13 @@
 
   <script src="assets/vendor/bootstrap.js"></script>
   <script src="assets/vendor/libphonenumber.js"></script>
-  <script src="./assets/js/workflow.js?v=20261228"></script>
+  <script src="./assets/js/workflow.js?v=20261229.8"></script>
   <script src="./assets/js/select.js?v=20261228"></script>
   <script src="./assets/js/phone.js?v=20261228"></script>
   <script src="./assets/js/config.js?v=20261228"></script>
-  <script src="./assets/js/data.js?v=20261229.3"></script>
-  <script src="./assets/js/catalog.js?v=20261228"></script>
+  <script src="./assets/js/data.js?v=20261229.5"></script>
+  <script src="./assets/js/catalog.js?v=20261229.6"></script>
   <script src="./assets/js/wheel.js?v=20261228"></script>
-  <script src="./assets/js/shop.js?v=20261228"></script>
+  <script src="./assets/js/shop.js?v=20261229.8"></script>
 </body>
 </html>

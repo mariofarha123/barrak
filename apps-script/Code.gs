@@ -19,7 +19,8 @@ function doGet(event) {
 function getDashboard() {
   requireStaff_();
   const book = openBook_();
-  return { ...readCatalog_(book, { includeHidden: true }), orders: BARRAK.staffQueue(readOrders_(book)), exchangeRate: readExchangeRate_(book) };
+  return { ...readCatalog_(book, { includeHidden: true }), orders: BARRAK.staffQueue(readOrders_(book)),
+    exchangeRate: readExchangeRate_(book), pickupOrdering: pickupOrdering_() };
 }
 
 function readExchangeRate_(book) {

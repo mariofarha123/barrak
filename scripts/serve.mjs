@@ -33,13 +33,17 @@ createServer({ headersTimeout: 10000, requestTimeout: 30000 }, async (request, r
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   if (api.https) response.setHeader('Strict-Transport-Security', 'max-age=31536000');
-  let pathname;
+  let url;
+  let categoryPage;
   try {
-    pathname = new URL(request.url, 'http://127.0.0.1').pathname;
+    url = new URL(request.url, 'http://127.0.0.1');
+    const decoded = decodeURIComponent(url.pathname);
+    categoryPage = /^\/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*\/?$/u.test(decoded);
   } catch {
     response.writeHead(400).end('Invalid request.');
     return;
   }
+  const { pathname } = url;
   if (pathname === '/api/barrak') return api.handle(request, response);
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
@@ -49,7 +53,11 @@ createServer({ headersTimeout: 10000, requestTimeout: 30000 }, async (request, r
     response.writeHead(302, { Location: '/admin/' }).end();
     return;
   }
-  const path = pathname === '/' || pathname === '/admin/' ? `${pathname}index.html` : pathname;
+  if (categoryPage && pathname.endsWith('/') && pathname !== '/admin/') {
+    response.writeHead(302, { Location: pathname.slice(0, -1) + url.search }).end();
+    return;
+  }
+  const path = pathname === '/admin/' ? '/admin/index.html' : pathname === '/' || categoryPage ? '/index.html' : pathname;
   const type = types[extname(path)];
   const isPage = path === '/index.html' || path === '/admin/index.html';
   const isAsset = /^\/(?:assets|data)\/[a-z\d/_-]+\.[a-z]+$/i.test(path);

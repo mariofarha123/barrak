@@ -17,6 +17,9 @@
   let visibleLimit = pageSize;
   let cartReady = false;
   let submittingOrder = false;
+  let pickupPaused = false;
+  let pickupClockOffset = null;
+  let pickupUnavailable = '';
   let signInMode = 'sign-in';
   let orderRequestId;
   let activityRequest = 0;
@@ -37,9 +40,16 @@
   let spinning = false;
   let spinRequestId;
   let wheelFromLink = new URLSearchParams(location.search).has('spin');
+  const storefront = new URL('../../', document.currentScript.src);
+  let categoryPaths = new Map();
 
   const search = byId('shop-search');
-  const category = barrakCatalog.filters(byId('shop-category'), resetMenu);
+  const categoryTabs = byId('shop-category');
+  const category = barrakCatalog.filters(categoryTabs, id => {
+    setCategoryAddress(categoryPaths.get(id));
+    message('shop-category-link-status');
+    resetMenu();
+  });
   const photos = barrakCatalog.photos(reference => data.photoSource(reference, true));
   const signInForm = byId('sign-in-form');
   const phone = barrakPhone.field(byId('sign-in-phone'));
@@ -424,6 +434,7 @@
 
   function showCustomerView(profile) {
     customer = profile;
+    byId('sign-in-category-link').hidden = !categoryLinkTarget();
     resetReveal();
     introPending = Boolean(profile);
     if (profile) {
@@ -442,6 +453,7 @@
       byId('points-customer').textContent = name;
       byId('points-phone').textContent = displayPhone(profile.phone);
       byId('cart-pickup-customer').textContent = `Pickup for ${name}`;
+      refreshPickupAvailability();
       load();
       refreshShopVisits(true);
     }
@@ -520,12 +532,16 @@
     cart.clear();
     catalog.clear();
     catalogKey = '';
+    pickupPaused = false;
+    pickupClockOffset = null;
     visibleLimit = pageSize;
     activityLimit = activityPageSize;
     activitySnapshot = undefined;
     search.value = '';
     category.select('');
-    byId('shop-category').replaceChildren();
+    categoryPaths.clear();
+    categoryTabs.replaceChildren();
+    message('shop-category-link-status');
     search.disabled = true;
     orderRequestId = undefined;
     renderCart();
@@ -754,6 +770,7 @@
     try {
       const snapshot = await data.loadActivity();
       if (customer === profile && !submittingOrder && request === activityRequest) {
+        showPickupOrdering(snapshot.pickupOrdering);
         showActivity(snapshot);
         showStamps(snapshot.visits, stamps);
         showWheel(snapshot.wheel);
@@ -766,23 +783,42 @@
     }
   }
 
+  function showPickupOrdering(settings, fromCache = false) {
+    if (typeof settings?.paused === 'boolean') {
+      pickupPaused = settings.paused;
+      if (!fromCache && Number.isFinite(settings.checkedAt)) pickupClockOffset = settings.checkedAt - performance.now();
+    }
+    refreshPickupAvailability();
+  }
+
+  function refreshPickupAvailability() {
+    if (!customer) return;
+    const time = pickupClockOffset === null ? Date.now() : pickupClockOffset + performance.now();
+    const closed = data.pickupClosure(pickupPaused, time);
+    if (closed === pickupUnavailable) return;
+    pickupUnavailable = closed;
+    message('shop-pickup-closed', closed === BARRAK.pickupClosedMessage ? 'Pickup orders are closed right now.' : closed);
+    message('cart-pickup-closed', closed);
+    renderCart();
+  }
+
   function updateMenuButtons() {
     for (const card of byId('shop-menu').children) {
       const quantity = cart.get(card.dataset.itemId) || 0;
       const item = catalog.get(card.dataset.itemId);
       const priced = BARRAK.hasPrice(item) && !item?.madeToOrder;
       const add = card.querySelector('.menu-add');
-      add.disabled = submittingOrder || !priced;
+      add.disabled = submittingOrder || Boolean(pickupUnavailable) || !priced;
       add.hidden = quantity > 0 || Boolean(item?.madeToOrder);
       card.querySelector('.menu-quantity').hidden = quantity === 0;
       card.querySelector('.menu-count').textContent = number.format(quantity);
       card.querySelector('.menu-minus').disabled = submittingOrder;
-      card.querySelector('.menu-plus').disabled = submittingOrder || !priced || quantity >= maxQuantity;
+      card.querySelector('.menu-plus').disabled = submittingOrder || Boolean(pickupUnavailable) || !priced || quantity >= maxQuantity;
     }
   }
 
   function changeQuantity(id, delta, moveFocus = false) {
-    if (submittingOrder) return;
+    if (submittingOrder || (delta > 0 && pickupUnavailable)) return;
     const quantity = (cart.get(id) || 0) + delta;
     if (quantity > maxQuantity) {
       announce(`The maximum quantity per item is ${maxQuantity}.`);
@@ -839,7 +875,7 @@
         button.dataset.itemId = id;
         button.dataset.delta = delta;
         button.setAttribute('aria-label', `${delta < 0 ? 'Remove one' : 'Add one'} ${item.name}`);
-        button.disabled = submittingOrder || (delta > 0 && quantity >= maxQuantity);
+        button.disabled = submittingOrder || (delta > 0 && (Boolean(pickupUnavailable) || quantity >= maxQuantity));
         button.append(icon(delta < 0 ? (quantity === 1 ? 'bi-trash3' : 'bi-dash') : 'bi-plus'));
         button.addEventListener('click', () => changeQuantity(id, delta, true));
         quantityControls.append(button);
@@ -851,6 +887,7 @@
     list.replaceChildren(...lines);
     list.hidden = !cart.size;
     byId('shop-cart-empty').hidden = Boolean(cart.size);
+    byId('shop-cart-empty-help').hidden = Boolean(pickupUnavailable);
     const totals = cart.size ? cartTotals() : null;
     byId('cart-total-row').hidden = !totals;
     byId('cart-total').textContent = totals?.text || '';
@@ -862,8 +899,8 @@
     byId('shop-order-bar').hidden = !cart.size;
     byId('sign-out').disabled = submittingOrder;
     const submit = byId('submit-shop-order');
-    submit.disabled = !cartReady || submittingOrder || !totals;
-    submit.textContent = submittingOrder ? 'Sending…' : 'Place pickup order';
+    submit.disabled = !cartReady || submittingOrder || !totals || Boolean(pickupUnavailable);
+    submit.textContent = submittingOrder ? 'Sending…' : pickupUnavailable ? 'Pickup orders closed' : 'Place pickup order';
   }
 
   async function load() {
@@ -876,7 +913,8 @@
     if (!catalog.size) {
       const saved = data.savedShop();
       if (saved) {
-        showMenu(saved);
+        showMenu(saved, true);
+        showPickupOrdering(saved.pickupOrdering, true);
         showActivity(saved);
         showStamps(saved.visits, stamps);
         renderCart();
@@ -888,7 +926,10 @@
       if (customer !== profile) return;
       if (menuRequest === catalogRequest) showMenu(snapshot);
       message('shop-error');
-      if (request === activityRequest) showActivity(snapshot);
+      if (request === activityRequest) {
+        showPickupOrdering(snapshot.pickupOrdering);
+        showActivity(snapshot);
+      }
       showStamps(snapshot.visits, stamps);
       showWheel(snapshot.wheel);
       renderCart();
@@ -901,13 +942,68 @@
     }
   }
 
-  function showMenu(snapshot) {
+  function categoryLinkTarget() {
+    const url = new URL(location.href);
+    const path = url.pathname.slice(storefront.pathname.length).replace(/\/$/, '');
+    if (path && path !== 'index.html') {
+      try {
+        return { path: decodeURIComponent(path) };
+      } catch {
+        return { path };
+      }
+    }
+    const name = url.searchParams.get('category-path');
+    if (name) return { path: name };
+    const id = url.searchParams.get('category');
+    return id ? { id } : null;
+  }
+
+  function setCategoryAddress(path) {
+    const current = new URL(location.href);
+    const url = new URL(path ? encodeURIComponent(path) : '.', storefront);
+    url.search = current.search;
+    url.hash = current.hash;
+    url.searchParams.delete('category');
+    url.searchParams.delete('category-path');
+    if (url.href !== current.href) history.replaceState(history.state, '', url.href);
+  }
+
+  function applyLinkedCategory(fromCache = false) {
+    const target = categoryLinkTarget();
+    const id = target?.id || Array.from(categoryPaths).find(([, path]) => path === target?.path)?.[0] || '';
+    const chip = Array.from(categoryTabs.children).find(button => button.dataset.filter === id);
+    if (!fromCache && id && chip) setCategoryAddress(categoryPaths.get(id));
+    const selected = chip ? id : '';
+    const changed = category.value !== selected;
+    if (changed) {
+      category.select(selected);
+      if (chip) {
+        const row = categoryTabs.getBoundingClientRect();
+        const tab = chip.getBoundingClientRect();
+        if (tab.left < row.left || tab.right > row.right) {
+          categoryTabs.scrollLeft += tab.left - row.left - (row.width - tab.width) / 2;
+        }
+      }
+    }
+    if (!fromCache) {
+      const text = target && (!id || !chip) ? 'This menu category is currently unavailable.' : '';
+      if (byId('shop-category-link-status').textContent !== text) message('shop-category-link-status', text);
+    }
+    return changed;
+  }
+
+  function showMenu(snapshot, fromCache = false) {
     const key = JSON.stringify([snapshot.categories, snapshot.items]);
-    if (key === catalogKey) return;
+    if (key === catalogKey) {
+      if (applyLinkedCategory(fromCache)) resetMenu();
+      return;
+    }
     catalogKey = key;
     catalog = new Map(snapshot.items.map(item => [item.id, item]));
-    category.fill(snapshot.categories.filter(entry => !BARRAK.customCategory(entry.name) ||
-      snapshot.items.some(item => item.categoryId === entry.id)));
+    const categories = snapshot.categories.filter(entry => barrakCatalog.customerCategory(entry, snapshot.items));
+    categoryPaths = BARRAK.categoryPaths(categories);
+    category.fill(categories);
+    applyLinkedCategory(fromCache);
     let removed = false;
     for (const id of cart.keys()) {
       if (!catalog.has(id)) {
@@ -930,7 +1026,8 @@
   }
 
   async function submitOrder() {
-    if (!cartReady || submittingOrder || !cart.size) return;
+    refreshPickupAvailability();
+    if (!cartReady || submittingOrder || !cart.size || pickupUnavailable) return;
     submittingOrder = true;
     orderRequestId ??= crypto.randomUUID();
     message('cart-error');
@@ -949,7 +1046,11 @@
       load();
     } catch (error) {
       message('cart-error', error.message || 'The order could not be placed.');
-      if (/unavailable/i.test(error.message || '')) await load();
+      const ordersClosed = [BARRAK.pickupPausedMessage, BARRAK.pickupClosedMessage].includes(error.message);
+      if (ordersClosed || /unavailable/i.test(error.message || '')) {
+        await load();
+        if (ordersClosed && pickupUnavailable === error.message) message('cart-error');
+      }
     } finally {
       submittingOrder = false;
       renderCart();
@@ -961,6 +1062,10 @@
   }
 
   search.addEventListener('input', resetMenu);
+  window.addEventListener('popstate', () => {
+    byId('sign-in-category-link').hidden = !categoryLinkTarget();
+    if (customer && !search.disabled && applyLinkedCategory()) resetMenu();
+  });
   signInForm.addEventListener('submit', signIn);
   // A field's error shows when it is left with a wrong value (or on submit) and clears as soon as it is fixed.
   signInForm.addEventListener('input', event => {
@@ -1001,7 +1106,12 @@
     rewardsDrawer.hide();
   });
   byId('points-rule').textContent = `Earn ${pointsPerDollar} ${pointsPerDollar === 1 ? 'point' : 'points'} for every $1 you spend, added when your order is completed.`;
+  const pickupHoursCopy = `Pickup orders are available daily from ${BARRAK.pickupHours}.`;
+  byId('sign-in-pickup-hours').textContent = pickupHoursCopy;
+  byId('shop-pickup-hours').textContent = pickupHoursCopy;
   data.onPreviewChange(load);
+  window.setInterval(refreshPickupAvailability, 10000);
+  document.addEventListener('visibilitychange', refreshPickupAvailability);
   window.setInterval(showGreeting, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) showGreeting(); });
   byId('open-wheel').addEventListener('click', openWheel);
@@ -1012,6 +1122,8 @@
     if (!byId('open-wheel').hidden) byId('open-wheel').focus();
   });
   const linkParams = new URLSearchParams(location.search);
+  const categoryPath = linkParams.get('category-path');
+  if (categoryPath && /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u.test(categoryPath)) setCategoryAddress(categoryPath);
   byId('sign-in-visit').hidden = !linkParams.has('visit') && !linkParams.has('spin');
   if (linkParams.has('spin') && !linkParams.has('visit')) {
     byId('sign-in-visit-text').textContent = 'Sign in to spin the wheel.';
