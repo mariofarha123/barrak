@@ -26,6 +26,7 @@ const icons = {
   'exclamation-circle-fill': 'warning-circle:fill',
   'file-earmark-image': 'file-image',
   'folder2-open': 'folder-open',
+  'gear': 'gear',
   'geo-alt': 'map-pin',
   'geo-alt-fill': 'map-pin:fill',
   'gift': 'gift',

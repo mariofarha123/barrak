@@ -39,9 +39,9 @@
   const addItemForm = byId('add-item-form');
   const addItemDialog = byId('add-item-modal');
   const addItemModal = bootstrap.Modal.getOrCreateInstance(addItemDialog);
+  const catalogSettings = byId('catalog-settings');
   const addItemButton = byId('add-item');
   const createCustomItemButton = byId('create-custom-item');
-  let addItemTrigger;
   const saveItemButton = byId('save-item');
   const newItemName = byId('new-item-name');
   const newItemCategory = byId('new-item-category');
@@ -94,6 +94,14 @@
   const categoryStaffOnly = byId('category-staff-only');
   const categoryMove = byId('category-move');
   const saveCategoryButton = byId('save-category');
+  const arrangeCategories = byId('arrange-categories');
+  const categoryLayoutDialog = byId('category-layout-modal');
+  const categoryLayoutModal = bootstrap.Modal.getOrCreateInstance(categoryLayoutDialog);
+  const categoryLayoutBody = byId('category-layout-body');
+  const categoryLayoutList = byId('category-layout-list');
+  const categoryLayoutKey = 'barrak-admin-category-layout';
+  let categoryLayout = { order: [], hidden: [] };
+  let categoryDrag;
   let editingCategory;
   let categoryRequestId;
   let savingCategory = false;
@@ -103,6 +111,21 @@
   const lookupForm = byId('customer-search');
   const lookupPhone = barrakPhone.field(byId('lookup-phone-fields'));
   const customersView = byId('customers-view');
+  const lookupButton = lookupForm.querySelector('[type="submit"]');
+  const customerDialog = byId('customer-modal');
+  const customerModal = bootstrap.Modal.getOrCreateInstance(customerDialog);
+  const customerSearchPanel = byId('customer-search-panel');
+  const customerQuery = byId('customer-query');
+  const customerSearchResults = byId('customer-search-results');
+  const customerSearchButton = byId('open-customer-search');
+  const customerBackToSearch = byId('customer-back-to-search');
+  const directoryList = byId('customer-directory-list');
+  let directoryAccounts;
+  let directoryError = '';
+  let directoryRequest = 0;
+  let customerLookupRequest = 0;
+  let customerTrigger;
+  let customerActionOpen = false;
   const rewardPoints = byId('reward-points');
   const redemptionForm = byId('cashier-redemption');
   const redemptionStorageKey = 'barrak-pending-redemption:';
@@ -158,7 +181,7 @@
   const views = {
     catalog: { label: 'Catalog', title: 'Menu catalog' },
     orders: { label: 'Orders', intro: 'Website pickups and counter sales. Move each pickup along until the customer collects it.' },
-    customers: { label: 'Customers', intro: 'Find a customer by phone to check points, give stamp card gifts and redeem rewards.' },
+    customers: { label: 'Customers' },
     visits: { label: 'Shop visits', intro: 'Set up the QR stamp card and follow each customer’s stamps.' },
     wheel: { label: 'Spin the wheel', intro: 'Set the prizes and chances, then give prizes when customers show their code.' },
     'exchange-rate': { label: 'Exchange rate', intro: 'The LBP rate used for prices on the menu and at the counter.' }
@@ -169,7 +192,6 @@
     byId('catalog-view').hidden = !catalog;
     byId('orders-view').hidden = view !== 'orders';
     customersView.hidden = view !== 'customers';
-    if (customersView.hidden) clearCustomerSetup();
     byId('exchange-rate-view').hidden = view !== 'exchange-rate';
     byId('visits-view').hidden = view !== 'visits';
     byId('wheel-view').hidden = view !== 'wheel';
@@ -192,7 +214,7 @@
       byId('page-title').focus();
     }
     if (view === 'orders' && state.loaded) refreshOrders();
-    if (view === 'customers') refreshLoyaltyCustomer();
+    if (view === 'customers') loadCustomerDirectory();
     if (view === 'visits') barrakVisits.load();
     if (view === 'wheel') barrakWheelAdmin.load();
     if (view === 'exchange-rate') {
@@ -202,10 +224,140 @@
   }
 
   function fillCategories() {
-    category.fill(state.categories);
+    category.fill(adminCategories().filter(entry => !categoryLayout.hidden.includes(entry.id)));
     byId('item-count').textContent = number.format(state.catalog.length);
     byId('category-count').textContent = number.format(state.categories.length);
   }
+
+  function adminCategories() {
+    const positions = new Map(categoryLayout.order.map((id, index) => [id, index]));
+    return [...state.categories].sort((a, b) =>
+      (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size));
+  }
+
+  function readCategoryLayout() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(categoryLayoutKey));
+      if (Array.isArray(saved?.order) && Array.isArray(saved.hidden)) categoryLayout = saved;
+    } catch {
+      // The current layout still works when browser storage is unavailable.
+    }
+  }
+
+  function saveCategoryLayout(label) {
+    const rows = Array.from(categoryLayoutList.querySelectorAll('[data-category-id]'));
+    categoryLayout = {
+      order: rows.map(row => row.dataset.categoryId),
+      hidden: rows.filter(row => !row.querySelector('input').checked).map(row => row.dataset.categoryId)
+    };
+    let feedback = label;
+    try {
+      localStorage.setItem(categoryLayoutKey, JSON.stringify(categoryLayout));
+    } catch {
+      feedback += ' Browser storage is unavailable.';
+    }
+    byId('category-layout-status').textContent = feedback;
+    fillCategories();
+    state.page = 1;
+    renderCatalog();
+  }
+
+  function renderCategoryLayout() {
+    while (categoryLayoutList.children.length > 1) categoryLayoutList.lastElementChild.remove();
+    byId('category-layout-status').textContent = '';
+    for (const entry of adminCategories()) {
+      const row = make('li', 'category-layout-row');
+      row.dataset.categoryId = entry.id;
+      const handle = make('span', 'category-drag-handle', '⠿');
+      handle.tabIndex = 0;
+      handle.setAttribute('role', 'group');
+      handle.setAttribute('aria-label', `Reorder ${entry.name} with Up or Down`);
+      handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
+      handle.addEventListener('keydown', event => {
+        if (categoryDrag || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        const up = event.key === 'ArrowUp';
+        const neighbor = up ? row.previousElementSibling : row.nextElementSibling;
+        if (!neighbor?.dataset.categoryId) return;
+        if (up) neighbor.before(row);
+        else neighbor.after(row);
+        saveCategoryLayout(`Moved ${entry.name} ${up ? 'up' : 'down'}.`);
+        handle.focus();
+      });
+      const name = make('strong', 'category-layout-name', entry.name);
+      name.dir = 'auto';
+      const visibility = make('label', 'category-layout-visibility');
+      const shown = make('input', 'form-check-input mt-0');
+      shown.type = 'checkbox';
+      shown.checked = !categoryLayout.hidden.includes(entry.id);
+      shown.setAttribute('aria-label', `Show ${entry.name} in your catalog filters`);
+      shown.addEventListener('change', () => saveCategoryLayout(`${entry.name} ${shown.checked ? 'shown' : 'hidden'}.`));
+      visibility.append(shown, make('span', '', 'Show'));
+      row.append(handle, name, visibility);
+      categoryLayoutList.append(row);
+    }
+  }
+
+  function placeDraggedCategory() {
+    const { row, y } = categoryDrag;
+    const target = Array.from(categoryLayoutList.querySelectorAll('[data-category-id]'))
+      .find(entry => {
+        if (entry === row) return false;
+        const rect = entry.getBoundingClientRect();
+        return y < rect.top + rect.height / 2;
+      }) || null;
+    if (target !== row.nextElementSibling) categoryLayoutList.insertBefore(row, target);
+  }
+
+  function moveCategoryDrag() {
+    const { y } = categoryDrag;
+    const bounds = categoryLayoutBody.getBoundingClientRect();
+    if (y < bounds.top + 30) categoryLayoutBody.scrollTop -= 10;
+    else if (y > bounds.bottom - 30) categoryLayoutBody.scrollTop += 10;
+    placeDraggedCategory();
+    categoryDrag.frame = requestAnimationFrame(moveCategoryDrag);
+  }
+
+  function finishCategoryDrag(commit) {
+    if (!categoryDrag) return;
+    const { row, next, frame, pointer } = categoryDrag;
+    categoryDrag = undefined;
+    cancelAnimationFrame(frame);
+    if (categoryLayoutList.hasPointerCapture(pointer)) categoryLayoutList.releasePointerCapture(pointer);
+    row.classList.remove('category-dragging');
+    if (row.nextElementSibling === next) return;
+    if (commit) saveCategoryLayout(`Moved ${row.querySelector('.category-layout-name').textContent}.`);
+    else categoryLayoutList.insertBefore(row, next);
+  }
+
+  readCategoryLayout();
+  arrangeCategories.addEventListener('click', () => {
+    renderCategoryLayout();
+    categoryLayoutModal.show(catalogSettings);
+  });
+  categoryLayoutDialog.addEventListener('hide.bs.modal', () => finishCategoryDrag(false));
+  categoryLayoutDialog.addEventListener('hidden.bs.modal', () => catalogSettings.focus());
+  categoryLayoutList.addEventListener('pointerdown', event => {
+    const row = event.target.closest('.category-drag-handle')?.closest('li');
+    if (!row || categoryDrag || event.button !== 0) return;
+    event.preventDefault();
+    categoryLayoutList.setPointerCapture(event.pointerId);
+    row.classList.add('category-dragging');
+    categoryDrag = { row, next: row.nextElementSibling, pointer: event.pointerId, y: event.clientY };
+    categoryDrag.frame = requestAnimationFrame(moveCategoryDrag);
+  });
+  categoryLayoutList.addEventListener('pointermove', event => {
+    if (categoryDrag?.pointer === event.pointerId) categoryDrag.y = event.clientY;
+  });
+  categoryLayoutList.addEventListener('pointerup', event => {
+    if (categoryDrag?.pointer !== event.pointerId) return;
+    categoryDrag.y = event.clientY;
+    placeDraggedCategory();
+    finishCategoryDrag(true);
+  });
+  categoryLayoutList.addEventListener('lostpointercapture', event => {
+    if (categoryDrag?.pointer === event.pointerId) finishCategoryDrag(false);
+  });
 
   function customCategory() {
     return state.categories.find(entry => BARRAK.customCategory(entry.name));
@@ -828,7 +980,7 @@
     state.orders = orders;
     setDisplayedExchangeRate(exchangeRate);
     state.loaded = true;
-    for (const control of [search, sort, catalogVisibility, manageCategories]) control.disabled = false;
+    for (const control of [search, sort, catalogVisibility, catalogSettings, manageCategories, arrangeCategories]) control.disabled = false;
     byId('catalog-loading')?.setAttribute('hidden', '');
     fillCategories();
     renderCatalog();
@@ -886,10 +1038,9 @@
   const newCustomCategory = 'new-custom';
   let customCategoryRequestId;
 
-  function openAddItem(trigger, custom = null) {
+  function openAddItem(custom = null) {
     addItemForm.reset();
     itemRequestId = undefined;
-    addItemTrigger = trigger;
     byId('add-item-title').textContent = custom ? 'Create custom item' : 'Add menu item';
     byId('new-item-custom-help').hidden = !custom;
     message('add-item-error');
@@ -901,7 +1052,7 @@
     );
     newItemCategory.value = custom ? custom.id || newCustomCategory : category.value;
     newItemCategory.disabled = Boolean(custom);
-    addItemModal.show(trigger);
+    addItemModal.show(catalogSettings);
   }
 
   async function addItem(event) {
@@ -947,7 +1098,7 @@
     const item = state.catalog.find(entry => entry.id === result.itemId);
     search.value = '';
     catalogVisibility.value = item.hidden ? 'hidden' : '';
-    category.select(item.categoryId);
+    category.select(categoryLayout.hidden.includes(item.categoryId) ? '' : item.categoryId);
     renderCatalog(item.id);
     message('item-added', `${item.name} was added to ${item.categoryName}${item.hidden ? ' and saved as hidden' : ''}.`);
     addItemModal.hide();
@@ -1134,6 +1285,13 @@
     const balance = number.format(result.balance);
     if (byId('customer-balance').textContent !== balance) byId('customer-balance').textContent = balance;
     message('customer-pending', result.pending ? `+${number.format(result.pending)} pending points` : '');
+    if (result.profile && directoryAccounts?.some(account => account.phone === result.phone)) {
+      const { count, stamps, target, ready } = result.visits || {};
+      updateCustomerDirectory(directoryAccounts.map(account => account.phone === result.phone ? {
+        ...account, count: count ?? account.count, stamps: stamps ?? account.stamps, target: target ?? account.target,
+        ready: ready ?? account.ready, balance: result.balance, pending: result.pending, orderCount: result.orders?.length ?? 0
+      } : account));
+    }
     redemptionForm.hidden = !redemption && (!result.profile || result.balance < 1);
     rewardPoints.max = result.balance;
     renderCustomerOrders(result.orders || []);
@@ -1182,21 +1340,19 @@
       );
       const give = make('button', 'btn btn-brand', 'Give prize');
       give.type = 'button';
-      give.addEventListener('click', () => giveWheelPrize(prize, give));
+      give.addEventListener('click', () => giveWheelPrize(prize));
       row.append(details, give);
       return row;
     }));
   }
 
-  function giveWheelPrize(prize, trigger) {
+  function giveWheelPrize(prize) {
     const current = loyaltyCustomer;
     if (!current?.profile) return;
     const name = customerName(current, '');
-    barrakWheelAdmin.givePrize({ ...prize, phone: current.phone, name }, {
-      trigger,
+    openCustomerAction(byId('wheel-prize-modal'), () => barrakWheelAdmin.givePrize({ ...prize, phone: current.phone, name }, {
       done: async redeemed => {
         message('customer-feedback', `${redeemed.prize} given to ${name || current.phone}. The code can’t be used again.`);
-        byId('customer-name').focus();
         try {
           const refreshed = await data.lookupCustomer(current.phone);
           if (loyaltyCustomer?.phone === current.phone) showLoyaltyCustomer(refreshed);
@@ -1204,18 +1360,16 @@
           // The regular lookup refresh shows the given prize shortly.
         }
       }
-    });
+    }));
   }
 
   function giveStampGift() {
     const current = loyaltyCustomer;
     if (!current?.profile || !current.visits?.ready) return;
     const name = customerName(current, '');
-    barrakVisits.giveGift({ ...current.visits, phone: current.phone, name }, {
-      trigger: byId('give-stamp-gift'),
+    openCustomerAction(byId('stamp-gift-modal'), () => barrakVisits.giveGift({ ...current.visits, phone: current.phone, name }, {
       done: async result => {
         message('customer-feedback', `${result.gift} given to ${name || current.phone}. Their stamp card is back to zero.`);
-        byId('customer-name').focus();
         try {
           const refreshed = await data.lookupCustomer(current.phone);
           if (loyaltyCustomer?.phone === current.phone) showLoyaltyCustomer(refreshed);
@@ -1223,7 +1377,21 @@
           // The regular lookup refresh shows the reset card shortly.
         }
       }
-    });
+    }));
+  }
+
+  function openCustomerAction(dialog, open) {
+    if (customerActionOpen || customerAccountBusy()) return;
+    customerActionOpen = true;
+    const restore = () => {
+      customerActionOpen = false;
+      if (!customersView.hidden) customerModal.show();
+    };
+    customerDialog.addEventListener('hidden.bs.modal', () => {
+      if (open()) dialog.addEventListener('hidden.bs.modal', restore, { once: true });
+      else restore();
+    }, { once: true });
+    customerModal.hide();
   }
 
   function renderCustomerOrders(orders) {
@@ -1244,19 +1412,166 @@
     }));
   }
 
-  async function findLoyaltyCustomer(event) {
-    event.preventDefault();
-    const button = event.currentTarget.querySelector('button');
-    if (redeeming || button.disabled) return;
-    const value = lookupPhone.input.value;
-    const country = lookupPhone.country.value;
-    const unchanged = () => value === lookupPhone.input.value && country === lookupPhone.country.value;
+  function customerIdentity(element, account) {
+    const name = make('strong', 'customer-display-name', account.name);
+    name.dir = 'auto';
+    const phone = make('span', 'customer-display-phone text-small text-muted-brand', account.phone);
+    phone.dir = 'ltr';
+    element.append(name, phone);
+  }
+
+  function updateCustomerDirectory(accounts) {
+    const changed = JSON.stringify(directoryAccounts) !== JSON.stringify(accounts);
+    directoryAccounts = accounts;
+    const status = `${number.format(accounts.length)} ${accounts.length === 1 ? 'customer' : 'customers'}`;
+    if (byId('customer-directory-status').textContent !== status) message('customer-directory-status', status);
+    message('customer-directory-empty', accounts.length ? '' : 'No customer accounts yet.');
+    byId('customer-directory-table').hidden = accounts.length === 0;
+    if (!changed) return;
+    const rows = document.createDocumentFragment();
+    for (const account of accounts) {
+      const row = make('tr');
+      const identity = make('th', 'cell-customer');
+      identity.scope = 'row';
+      customerIdentity(identity, account);
+      const points = make('td', 'cell-points');
+      points.dataset.label = 'Points';
+      points.append(make('strong', '', account.balance === undefined ? '—' : number.format(account.balance)));
+      if (account.pending) {
+        points.append(make('span', 'customer-stat-detail', `+${number.format(account.pending)} pending`));
+      }
+      const stamps = make('td', 'cell-stamps');
+      stamps.dataset.label = 'Stamp card';
+      stamps.append(barrakVisits.stampLabel(account));
+      const visits = make('td', 'cell-visits', number.format(account.count));
+      visits.dataset.label = 'Visits';
+      const orders = make('td', 'cell-order-count', account.orderCount === undefined ? '—' : number.format(account.orderCount));
+      orders.dataset.label = 'Orders';
+      const action = make('td', 'cell-actions text-end');
+      const open = make('button', 'btn btn-soft btn-sm', 'View account');
+      open.type = 'button';
+      open.dataset.customerPhone = account.phone;
+      open.setAttribute('aria-label', `View ${account.name} account`);
+      open.setAttribute('aria-haspopup', 'dialog');
+      open.addEventListener('click', () => {
+        customerTrigger = open;
+        customerQuery.value = '';
+        setCustomerSearchPane(false);
+        customerModal.show();
+        lookupLoyaltyCustomer(() => account.phone);
+      });
+      action.append(open);
+      row.append(identity, points, stamps, visits, orders, action);
+      rows.append(row);
+    }
+    const focusedPhone = directoryList.contains(document.activeElement) ? document.activeElement.dataset.customerPhone : '';
+    directoryList.replaceChildren(rows);
+    if (focusedPhone) customerAccountButton(focusedPhone)?.focus({ preventScroll: true });
+    if (!customerSearchPanel.hidden && customerDialog.classList.contains('show')) renderCustomerSearch();
+  }
+
+  function customerAccountButton(phone) {
+    return directoryList.querySelector(`[data-customer-phone="${CSS.escape(phone)}"]`);
+  }
+
+  async function loadCustomerDirectory() {
+    if (customersView.hidden) return;
+    const request = ++directoryRequest;
+    if (!directoryAccounts) message('customer-directory-status', 'Loading customers…');
+    try {
+      const { customers } = await data.loadVisitDashboard(true);
+      if (request !== directoryRequest || customersView.hidden) return;
+      const hadError = Boolean(directoryError);
+      directoryError = '';
+      const previous = new Map(directoryAccounts?.map(account => [account.phone, account]));
+      // Shop visits can also contain events without a registered profile.
+      const accounts = customers.filter(profile => 'firstName' in profile).map(profile => {
+        const prior = previous.get(profile.phone);
+        return {
+          balance: profile.balance ?? prior?.balance,
+          pending: profile.pending ?? prior?.pending,
+          orderCount: profile.orderCount ?? prior?.orderCount,
+          phone: profile.phone,
+          name: customerName({ profile, phone: profile.phone }, 'Customer'),
+          count: profile.count, stamps: profile.stamps, target: profile.target, ready: profile.ready
+        };
+      }).sort((a, b) => a.name.localeCompare(b.name) || a.phone.localeCompare(b.phone));
+      updateCustomerDirectory(accounts);
+      if (hadError && !customerSearchPanel.hidden) renderCustomerSearch();
+    } catch (error) {
+      if (request !== directoryRequest || customersView.hidden) return;
+      directoryError = errorText(error);
+      message('customer-directory-status', directoryAccounts ? 'Could not refresh the customer list.' : directoryError);
+      if (!customerSearchPanel.hidden) renderCustomerSearch();
+    }
+  }
+
+  function renderCustomerSearch() {
+    const query = BARRAK.phoneText(customerQuery.value).toLocaleLowerCase();
+    const phoneQuery = /^[+\d\s().-]+$/.test(query) ? query.replace(/\D/g, '').replace(/^00/, '') : '';
+    const fullPhone = phoneQuery && BARRAK.normalizePhone(query);
+    const matches = query && directoryAccounts ? directoryAccounts.filter(account =>
+      query.split(/\s+/).every(word => account.name.toLocaleLowerCase().includes(word)) ||
+      (phoneQuery && (account.phone === fullPhone || account.phone.includes(phoneQuery)))) : [];
+    const count = matches.length ? `${number.format(matches.length)} ${matches.length === 1 ? 'match' : 'matches'}` : 'No matching customers.';
+    message('customer-search-status', !directoryAccounts ? (directoryError || 'Loading customers…') : query ? count : '');
+    const focusedPhone = customerSearchResults.contains(document.activeElement) ? document.activeElement.dataset.customerPhone : '';
+    const rows = document.createDocumentFragment();
+    for (const account of matches) {
+      const row = make('li', 'list-group-item p-0');
+      const open = make('button', 'customer-search-result');
+      open.type = 'button';
+      open.dataset.customerPhone = account.phone;
+      customerIdentity(open, account);
+      open.addEventListener('click', () => {
+        setCustomerSearchPane(false);
+        lookupLoyaltyCustomer(() => account.phone);
+      });
+      row.append(open);
+      rows.append(row);
+    }
+    customerSearchResults.replaceChildren(rows);
+    if (focusedPhone) {
+      const replacement = customerSearchResults.querySelector(`[data-customer-phone="${CSS.escape(focusedPhone)}"]`);
+      (replacement || customerQuery).focus({ preventScroll: true });
+    }
+  }
+
+  function setCustomerSearchPane(searching) {
+    customerSearchPanel.hidden = !searching;
+    customerBackToSearch.hidden = searching;
+    byId('customer-modal-title').textContent = searching ? 'Search customers' : 'Customer account';
+    byId('customer-modal-body').scrollTop = 0;
+    if (searching) renderCustomerSearch();
+  }
+
+  function focusCustomerDialog() {
+    if (customerSearchPanel.hidden) {
+      (loyaltyCustomer ? byId('customer-name') : customerBackToSearch).focus();
+    } else {
+      customerQuery.focus();
+    }
+  }
+
+  function cancelCustomerLookup() {
+    customerLookupRequest += 1;
+    lookupButton.disabled = false;
     clearLoyaltyLookup();
-    button.disabled = true;
+  }
+
+  function customerAccountBusy() {
+    return redeeming || deletingCustomer || byId('issue-customer-setup').disabled;
+  }
+
+  async function lookupLoyaltyCustomer(getNumber) {
+    if (customerAccountBusy()) return;
+    cancelCustomerLookup();
+    const request = customerLookupRequest;
+    lookupButton.disabled = true;
     message('customer-feedback', 'Looking up…');
     try {
-      const result = await data.lookupCustomer(lookupPhone.number());
-      if (!unchanged()) return;
+      const result = await data.lookupCustomer(getNumber());
+      if (request !== customerLookupRequest) return;
       message('customer-feedback');
       const pending = pendingRedemption(result.phone);
       if (pending) {
@@ -1271,17 +1586,19 @@
           showRedemptionReview();
         }
       }
+      setCustomerSearchPane(false);
       showLoyaltyCustomer(result);
+      if (customerDialog.classList.contains('show')) byId('customer-name').focus();
     } catch (error) {
-      if (unchanged()) message('customer-feedback', errorText(error));
+      if (request === customerLookupRequest) message('customer-feedback', errorText(error));
     } finally {
-      button.disabled = false;
+      if (request === customerLookupRequest) lookupButton.disabled = false;
     }
   }
 
   async function refreshLoyaltyCustomer() {
     const current = loyaltyCustomer;
-    if (!current || customersView.hidden || refreshingLoyalty || redemption || redeeming || deletingCustomer) return;
+    if (!current || !customerDialog.classList.contains('show') || refreshingLoyalty || redemption || customerAccountBusy()) return;
     refreshingLoyalty = true;
     try {
       const result = await data.lookupCustomer(current.phone);
@@ -1297,6 +1614,7 @@
 
   function refreshDashboard() {
     refreshOrders();
+    loadCustomerDirectory();
     refreshLoyaltyCustomer();
     barrakVisits.load();
     if (!byId('wheel-view').hidden) barrakWheelAdmin.load();
@@ -1323,7 +1641,7 @@
     redeeming = true;
     const controls = [
       byId('confirm-redemption'), byId('edit-redemption'),
-      lookupPhone.input, lookupPhone.country, lookupForm.querySelector('button')
+      lookupPhone.input, lookupPhone.country, lookupButton, customerBackToSearch
     ];
     for (const control of controls) control.disabled = true;
     rememberRedemption(request.phone, request);
@@ -1459,7 +1777,45 @@
     orderDialog.addEventListener('hidden.bs.modal', () => openSalePoints(order), { once: true });
     orderModal.hide();
   });
-  lookupForm.addEventListener('submit', findLoyaltyCustomer);
+  lookupForm.addEventListener('submit', event => {
+    event.preventDefault();
+    lookupLoyaltyCustomer(lookupPhone.number);
+  });
+  customerSearchButton.addEventListener('click', () => {
+    customerTrigger = customerSearchButton;
+    customerQuery.value = '';
+    setCustomerSearchPane(true);
+    customerModal.show();
+  });
+  customerBackToSearch.addEventListener('click', () => {
+    if (customerAccountBusy()) return;
+    cancelCustomerLookup();
+    setCustomerSearchPane(true);
+    focusCustomerDialog();
+  });
+  customerQuery.addEventListener('input', renderCustomerSearch);
+  customerQuery.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || customerSearchResults.childElementCount !== 1) return;
+    event.preventDefault();
+    customerSearchResults.querySelector('button').click();
+  });
+  customerDialog.addEventListener('shown.bs.modal', focusCustomerDialog);
+  customerDialog.addEventListener('hide.bs.modal', event => {
+    if (customerAccountBusy()) event.preventDefault();
+  });
+  customerDialog.addEventListener('hidden.bs.modal', () => {
+    if (customerActionOpen) return;
+    cancelCustomerLookup();
+    lookupForm.reset();
+    lookupPhone.refresh();
+    byId('customer-phone-lookup').open = false;
+    if (!customersView.hidden) {
+      const trigger = customerTrigger?.isConnected ? customerTrigger :
+        customerTrigger?.dataset.customerPhone ? customerAccountButton(customerTrigger.dataset.customerPhone) : null;
+      (trigger || customerSearchButton).focus();
+    }
+    customerTrigger = undefined;
+  });
   byId('give-stamp-gift').addEventListener('click', giveStampGift);
   function clearCustomerSetup() {
     byId('customer-setup-confirm').hidden = true;
@@ -1485,7 +1841,7 @@
     const button = event.currentTarget;
     if (!loyaltyCustomer || button.disabled) return;
     const { phone, profile } = loyaltyCustomer;
-    const matchesLookup = () => !customersView.hidden && loyaltyCustomer?.phone === phone &&
+    const matchesLookup = () => customerDialog.classList.contains('show') && loyaltyCustomer?.phone === phone &&
       Boolean(loyaltyCustomer.profile) === Boolean(profile);
     button.disabled = true;
     try {
@@ -1529,7 +1885,7 @@
     const button = event.currentTarget;
     const { phone } = loyaltyCustomer;
     const name = customerName(loyaltyCustomer, phone);
-    const controls = [button, byId('cancel-customer-delete'), lookupPhone.input, lookupPhone.country, lookupForm.querySelector('button')];
+    const controls = [button, byId('cancel-customer-delete'), lookupPhone.input, lookupPhone.country, lookupButton, customerBackToSearch];
     deletingCustomer = true;
     controls.forEach(control => { control.disabled = true; });
     button.textContent = 'Deleting…';
@@ -1539,8 +1895,11 @@
       rememberRedemption(phone, null);
       lookupForm.reset();
       lookupPhone.refresh();
-      clearLoyaltyLookup();
+      cancelCustomerLookup();
+      if (directoryAccounts) updateCustomerDirectory(directoryAccounts.filter(account => account.phone !== phone));
+      setCustomerSearchPane(true);
       message('customer-feedback', `${name} was deleted.`);
+      loadCustomerDirectory();
       refreshOrders();
       barrakVisits.load(true);
       barrakWheelAdmin.load();
@@ -1551,7 +1910,7 @@
       controls.forEach(control => { control.disabled = false; });
       button.textContent = 'Delete customer';
     }
-    if (!loyaltyCustomer) lookupPhone.input.focus();
+    if (!loyaltyCustomer) focusCustomerDialog();
   });
 
   function clearLoyaltyLookup() {
@@ -1575,8 +1934,8 @@
     message('customer-feedback');
     message('customer-sync-error');
   }
-  lookupPhone.input.addEventListener('input', clearLoyaltyLookup);
-  lookupPhone.country.addEventListener('change', clearLoyaltyLookup);
+  lookupPhone.input.addEventListener('input', cancelCustomerLookup);
+  lookupPhone.country.addEventListener('change', cancelCustomerLookup);
   byId('customer-older-orders').addEventListener('click', () => {
     if (!loyaltyCustomer) return;
     const firstNew = customerHistoryLimit;
@@ -1606,7 +1965,7 @@
     announce('Refreshing…');
     try {
       await Promise.all([
-        Promise.allSettled([load(), refreshLoyaltyCustomer(), barrakVisits.load(), barrakWheelAdmin.load()]),
+        Promise.allSettled([load(), loadCustomerDirectory(), refreshLoyaltyCustomer(), barrakVisits.load(), barrakWheelAdmin.load()]),
         new Promise(resolve => window.setTimeout(resolve, 600))
       ]);
       announce('Everything is up to date.');
@@ -1619,19 +1978,19 @@
     message('exchange-rate-feedback');
   });
   exchangeRateForm.addEventListener('submit', saveExchangeRate);
-  addItemButton.addEventListener('click', () => openAddItem(addItemButton));
+  addItemButton.addEventListener('click', () => openAddItem());
   createCustomItemButton.addEventListener('click', () => {
-    openAddItem(createCustomItemButton, customCategory() || { id: '' });
+    openAddItem(customCategory() || { id: '' });
   });
   addItemForm.addEventListener('submit', addItem);
   manageCategories.addEventListener('click', () => {
     showCategoryEditor(category.value);
-    categoryModal.show(manageCategories);
+    categoryModal.show(catalogSettings);
   });
   categoryModalElement.addEventListener('hide.bs.modal', event => {
     if (savingCategory) event.preventDefault();
   });
-  categoryModalElement.addEventListener('hidden.bs.modal', () => manageCategories.focus());
+  categoryModalElement.addEventListener('hidden.bs.modal', () => catalogSettings.focus());
   categoryChoice.addEventListener('change', () => showCategoryEditor(categoryChoice.value));
   categoryForm.addEventListener('input', () => { categoryRequestId = undefined; });
   categoryForm.addEventListener('submit', event => {
@@ -1683,7 +2042,7 @@
   addItemDialog.addEventListener('hide.bs.modal', event => {
     if (saveItemButton.disabled) event.preventDefault();
   });
-  addItemDialog.addEventListener('hidden.bs.modal', () => addItemTrigger?.focus());
+  addItemDialog.addEventListener('hidden.bs.modal', () => catalogSettings.focus());
 
   itemEditDialog.addEventListener('hide.bs.modal', event => {
     if (saveItemEditButton.disabled) event.preventDefault();

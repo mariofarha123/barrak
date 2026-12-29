@@ -12,8 +12,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../assets/vendor/bootstrap.css">
   <link rel="stylesheet" href="../assets/css/theme.css?v=20261228">
-  <link rel="stylesheet" href="../assets/css/icons.css?v=20261228">
-  <link rel="stylesheet" href="../assets/css/admin.css?v=20261228">
+  <link rel="stylesheet" href="../assets/css/icons.css?v=20261229.4">
+  <link rel="stylesheet" href="../assets/css/admin.css?v=20261229.4">
 </head>
 <body data-page="catalog">
   <main class="staff-sign-in" id="staff-sign-in" tabindex="-1" hidden>
@@ -129,12 +129,17 @@
                   <h2 class="subtitle mb-1" id="items-heading">Items</h2>
                   <p class="text-small text-muted-brand mb-0" id="results-count" role="status">Loading menu…</p>
                 </div>
-                <div class="d-flex flex-wrap gap-2 justify-content-end">
-                  <button class="btn btn-soft" id="manage-categories" type="button" disabled>Categories</button>
-                  <button class="btn btn-soft" id="create-custom-item" type="button" disabled>Create custom item</button>
-                  <button class="btn btn-soft" id="add-item" type="button" disabled>
-                    <i class="bi bi-plus-lg" aria-hidden="true"></i> Add item
+                <div class="dropdown catalog-settings">
+                  <button class="btn btn-icon" id="catalog-settings" type="button" data-bs-toggle="dropdown"
+                    aria-label="Catalog settings" aria-controls="catalog-settings-menu" aria-expanded="false" disabled>
+                    <i class="bi bi-gear" aria-hidden="true"></i>
                   </button>
+                  <ul class="dropdown-menu dropdown-menu-end" id="catalog-settings-menu" aria-labelledby="catalog-settings">
+                    <li><button class="dropdown-item" id="manage-categories" type="button" aria-haspopup="dialog" disabled>Categories</button></li>
+                    <li><button class="dropdown-item" id="arrange-categories" type="button" aria-haspopup="dialog" disabled>Arrange categories</button></li>
+                    <li><button class="dropdown-item" id="create-custom-item" type="button" aria-haspopup="dialog" disabled>Create custom item</button></li>
+                    <li><button class="dropdown-item" id="add-item" type="button" aria-haspopup="dialog" disabled>Add item</button></li>
+                  </ul>
                 </div>
               </div>
               <div class="catalog-filters">
@@ -219,97 +224,24 @@
           </div>
         </section>
 
-        <section class="card customer-account" id="customers-view" aria-labelledby="customers-heading" hidden>
-          <div class="card-header orders-heading">
-            <h2 class="subtitle mb-0" id="customers-heading">Find a customer</h2>
+        <section class="card" id="customers-view" aria-labelledby="customers-heading" hidden>
+          <div class="card-header orders-heading customer-directory-heading">
+            <div>
+              <h2 class="subtitle mb-1" id="customers-heading">All customers</h2>
+              <p class="text-small text-muted-brand mb-0" id="customer-directory-status" role="status">Loading customers…</p>
+            </div>
+            <button class="btn btn-brand" id="open-customer-search" type="button" aria-haspopup="dialog" aria-controls="customer-modal">
+              <i class="bi bi-search" aria-hidden="true"></i> Search customers
+            </button>
           </div>
-          <div class="card-body">
-            <form class="customer-search" id="customer-search">
-              <div class="phone-fields" id="lookup-phone-fields">
-                <div>
-                  <label class="form-label" for="lookup-country">Country code</label>
-                  <select class="form-select" id="lookup-country">
-                    <option value="LB">Lebanon (+961)</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="form-label" for="lookup-phone">Customer phone</label>
-                  <div class="input-group" dir="ltr">
-                    <span class="input-group-text phone-prefix" aria-hidden="true">+961</span>
-                    <input class="form-control" id="lookup-phone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
-                  </div>
-                </div>
-              </div>
-              <button class="btn btn-brand customer-search-submit" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Look up</button>
-            </form>
-            <p class="text-small order-message" id="customer-feedback" role="status" hidden></p>
-            <div class="customer-metadata" id="customer-metadata" hidden>
-              <div>
-                <h3 class="subtitle" id="customer-name" tabindex="-1"></h3>
-                <p class="text-small text-muted-brand mb-0" id="customer-number"></p>
-              </div>
-              <div class="text-end">
-                <p class="text-small text-muted-brand mb-0">Available points</p>
-                <strong class="section-title" id="customer-balance" aria-live="polite"></strong>
-                <p class="text-small text-muted-brand mb-0" id="customer-pending" hidden></p>
-              </div>
-            </div>
-            <section class="mt-3" id="customer-setup" aria-label="Customer sign-in" hidden>
-              <button class="btn btn-soft" id="open-customer-setup" type="button" aria-controls="customer-setup-confirm" aria-expanded="false">Set up customer sign-in</button>
-              <div class="redemption-confirm" id="customer-setup-confirm" hidden>
-                <p class="text-small mb-2" id="customer-setup-instruction"></p>
-                <button class="btn btn-brand" id="issue-customer-setup" type="button">Confirm and issue code</button>
-              </div>
-              <p class="text-small order-message" id="customer-setup-feedback" role="status" hidden></p>
-            </section>
-            <div class="customer-stamps" id="customer-stamps" hidden>
-              <div class="customer-section-head">
-                <p class="text-small text-muted-brand mb-0">Stamp card</p>
-                <span class="text-small fw-bold" id="customer-stamp-label"></span>
-              </div>
-              <div class="customer-stamps-row">
-                <span id="customer-stamp-slots"></span>
-                <button class="btn btn-brand" id="give-stamp-gift" type="button" hidden>Give gift</button>
-              </div>
-            </div>
-            <section class="customer-wheel" id="customer-wheel" aria-labelledby="customer-wheel-title" hidden>
-              <div class="customer-section-head">
-                <p class="text-small text-muted-brand mb-0" id="customer-wheel-title">Spin the wheel</p>
-                <span class="text-small fw-bold" id="customer-wheel-status"></span>
-              </div>
-              <ul class="customer-prize-list" id="customer-wheel-prizes"></ul>
-            </section>
-            <p class="text-small text-muted-brand mt-2 mb-0" id="customer-sync-error" role="status" hidden></p>
-            <form class="redemption-form" id="cashier-redemption" hidden>
-              <label class="form-label" for="reward-points">Points to redeem</label>
-              <input class="form-control redemption-amount" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
-              <button class="btn btn-brand mt-3" id="review-redemption" type="submit">Review redemption</button>
-              <div class="redemption-confirm" id="redemption-confirm" hidden>
-                <p class="copy mb-2" id="redemption-summary" tabindex="-1"></p>
-                <p class="text-small text-muted-brand mb-2" id="redemption-reference"></p>
-                <button class="btn btn-soft" id="edit-redemption" type="button">Go back</button>
-                <button class="btn btn-brand" id="confirm-redemption" type="button">Redeem points</button>
-              </div>
-            </form>
-            <section class="mt-4" id="customer-order-history" aria-labelledby="customer-order-history-title" hidden>
-              <h3 class="subtitle" id="customer-order-history-title">Order history</h3>
-              <p class="text-small text-muted-brand mb-0" id="customer-order-history-empty" hidden>No orders are linked to this number yet.</p>
-              <ul class="list-group list-group-flush" id="customer-history-orders"></ul>
-              <button class="btn btn-soft mt-2" id="customer-older-orders" type="button" hidden>Show older orders</button>
-            </section>
-            <section class="mt-3" id="redemption-history" aria-labelledby="redemption-history-title" hidden>
-              <h3 class="subtitle" id="redemption-history-title">Recent redemptions</h3>
-              <ul class="list-group list-group-flush" id="redemption-receipts"></ul>
-            </section>
-            <section class="border-top mt-4 pt-3" id="customer-delete" aria-label="Delete customer" hidden>
-              <button class="btn btn-soft" id="open-customer-delete" type="button"><i class="bi bi-trash3" aria-hidden="true"></i> Delete customer</button>
-              <div class="redemption-confirm" id="customer-delete-confirm" hidden>
-                <p class="text-small mb-2" id="customer-delete-message"></p>
-                <button class="btn btn-soft" id="cancel-customer-delete" type="button">Go back</button>
-                <button class="btn btn-brand" id="confirm-customer-delete" type="button">Delete customer</button>
-              </div>
-              <p class="text-small order-message" id="customer-delete-error" role="alert" hidden></p>
-            </section>
+          <p class="text-small text-muted-brand m-3" id="customer-directory-empty" hidden></p>
+          <div class="table-responsive" id="customer-directory-table" hidden>
+            <table class="table stack-table customer-table mb-0">
+              <thead>
+                <tr><th scope="col">Customer</th><th scope="col">Points</th><th scope="col">Stamp card</th><th scope="col">Visits</th><th scope="col">Orders</th><th scope="col"><span class="visually-hidden">Account</span></th></tr>
+              </thead>
+              <tbody id="customer-directory-list"></tbody>
+            </table>
           </div>
         </section>
         <section class="card exchange-rate-view" id="exchange-rate-view" aria-label="USD to LBP exchange rate" hidden>
@@ -501,6 +433,115 @@
         <button class="tab-link" type="button" data-view="wheel"><i class="bi bi-gift" aria-hidden="true"></i><span>Wheel</span></button>
         <button class="tab-link" type="button" data-view="exchange-rate"><i class="bi bi-currency-exchange" aria-hidden="true"></i><span>Rate</span></button>
       </nav>
+    </div>
+  </div>
+
+  <div class="modal fade" id="customer-modal" tabindex="-1" aria-labelledby="customer-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header customer-modal-header">
+          <h2 class="section-title modal-title" id="customer-modal-title">Search customers</h2>
+          <button class="btn btn-soft btn-sm" id="customer-back-to-search" type="button" hidden><i class="bi bi-search" aria-hidden="true"></i> Search</button>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" id="customer-modal-body">
+          <section id="customer-search-panel" aria-label="Customer search">
+            <label class="form-label" for="customer-query">Name or phone number</label>
+            <input class="form-control" id="customer-query" type="search" placeholder="Search by name or phone" autocomplete="off">
+            <p class="text-small text-muted-brand mt-2 mb-1" id="customer-search-status" role="status"></p>
+            <ul class="customer-search-results list-group list-group-flush" id="customer-search-results"></ul>
+            <details class="customer-phone-lookup mt-3" id="customer-phone-lookup">
+              <summary>Look up a phone number directly</summary>
+              <form class="customer-search mt-3" id="customer-search">
+                <div class="phone-fields" id="lookup-phone-fields">
+                  <div>
+                    <label class="form-label" for="lookup-country">Country code</label>
+                    <select class="form-select" id="lookup-country">
+                      <option value="LB">Lebanon (+961)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="form-label" for="lookup-phone">Customer phone</label>
+                    <div class="input-group" dir="ltr">
+                      <span class="input-group-text phone-prefix" aria-hidden="true">+961</span>
+                      <input class="form-control" id="lookup-phone" type="tel" inputmode="tel" autocomplete="off" maxlength="30" placeholder="71 234 567" required>
+                    </div>
+                  </div>
+                </div>
+                <button class="btn btn-brand customer-search-submit" type="submit">Look up</button>
+              </form>
+            </details>
+          </section>
+          <p class="text-small order-message" id="customer-feedback" role="status" hidden></p>
+          <div class="customer-metadata" id="customer-metadata" hidden>
+            <div>
+              <h3 class="subtitle" id="customer-name" tabindex="-1"></h3>
+              <p class="text-small text-muted-brand mb-0" id="customer-number"></p>
+            </div>
+            <div class="text-end">
+              <p class="text-small text-muted-brand mb-0">Available points</p>
+              <strong class="section-title" id="customer-balance" aria-live="polite"></strong>
+              <p class="text-small text-muted-brand mb-0" id="customer-pending" hidden></p>
+            </div>
+          </div>
+          <section class="mt-3" id="customer-setup" aria-label="Customer sign-in" hidden>
+            <button class="btn btn-soft" id="open-customer-setup" type="button" aria-controls="customer-setup-confirm" aria-expanded="false">Set up customer sign-in</button>
+            <div class="redemption-confirm" id="customer-setup-confirm" hidden>
+              <p class="text-small mb-2" id="customer-setup-instruction"></p>
+              <button class="btn btn-brand" id="issue-customer-setup" type="button">Confirm and issue code</button>
+            </div>
+            <p class="text-small order-message" id="customer-setup-feedback" role="status" hidden></p>
+          </section>
+          <div class="customer-stamps" id="customer-stamps" hidden>
+            <div class="customer-section-head">
+              <p class="text-small text-muted-brand mb-0">Stamp card</p>
+              <span class="text-small fw-bold" id="customer-stamp-label"></span>
+            </div>
+            <div class="customer-stamps-row">
+              <span id="customer-stamp-slots"></span>
+              <button class="btn btn-brand" id="give-stamp-gift" type="button" hidden>Give gift</button>
+            </div>
+          </div>
+          <section class="customer-wheel" id="customer-wheel" aria-labelledby="customer-wheel-title" hidden>
+            <div class="customer-section-head">
+              <p class="text-small text-muted-brand mb-0" id="customer-wheel-title">Spin the wheel</p>
+              <span class="text-small fw-bold" id="customer-wheel-status"></span>
+            </div>
+            <ul class="customer-prize-list" id="customer-wheel-prizes"></ul>
+          </section>
+          <p class="text-small text-muted-brand mt-2 mb-0" id="customer-sync-error" role="status" hidden></p>
+          <form class="redemption-form" id="cashier-redemption" hidden>
+            <label class="form-label" for="reward-points">Points to redeem</label>
+            <input class="form-control redemption-amount" id="reward-points" type="number" inputmode="numeric" min="1" step="1" required>
+            <button class="btn btn-brand mt-3" id="review-redemption" type="submit">Review redemption</button>
+            <div class="redemption-confirm" id="redemption-confirm" hidden>
+              <p class="copy mb-2" id="redemption-summary" tabindex="-1"></p>
+              <p class="text-small text-muted-brand mb-2" id="redemption-reference"></p>
+              <button class="btn btn-soft" id="edit-redemption" type="button">Go back</button>
+              <button class="btn btn-brand" id="confirm-redemption" type="button">Redeem points</button>
+            </div>
+          </form>
+          <section class="mt-4" id="customer-order-history" aria-labelledby="customer-order-history-title" hidden>
+            <h3 class="subtitle" id="customer-order-history-title">Order history</h3>
+            <p class="text-small text-muted-brand mb-0" id="customer-order-history-empty" hidden>No orders are linked to this number yet.</p>
+            <ul class="list-group list-group-flush" id="customer-history-orders"></ul>
+            <button class="btn btn-soft mt-2" id="customer-older-orders" type="button" hidden>Show older orders</button>
+          </section>
+          <section class="mt-3" id="redemption-history" aria-labelledby="redemption-history-title" hidden>
+            <h3 class="subtitle" id="redemption-history-title">Recent redemptions</h3>
+            <ul class="list-group list-group-flush" id="redemption-receipts"></ul>
+          </section>
+          <section class="border-top mt-4 pt-3" id="customer-delete" aria-label="Delete customer" hidden>
+            <button class="btn btn-soft" id="open-customer-delete" type="button"><i class="bi bi-trash3" aria-hidden="true"></i> Delete customer</button>
+            <div class="redemption-confirm" id="customer-delete-confirm" hidden>
+              <p class="text-small mb-2" id="customer-delete-message"></p>
+              <button class="btn btn-soft" id="cancel-customer-delete" type="button">Go back</button>
+              <button class="btn btn-brand" id="confirm-customer-delete" type="button">Delete customer</button>
+            </div>
+            <p class="text-small order-message" id="customer-delete-error" role="alert" hidden></p>
+          </section>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -738,6 +779,27 @@
     </div>
   </div>
 
+  <div class="modal fade" id="category-layout-modal" tabindex="-1" aria-labelledby="category-layout-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="section-title modal-title" id="category-layout-title">Arrange categories</h2>
+          <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" id="category-layout-body">
+          <p class="text-small text-muted-brand" id="category-layout-help">Drag to reorder. Hide categories from your filter bar here. Your layout is saved in this browser.</p>
+          <ul class="category-layout-list" id="category-layout-list" aria-describedby="category-layout-help">
+            <li class="category-layout-row"><strong>All</strong><span class="text-small text-muted-brand">Always first</span></li>
+          </ul>
+          <p class="visually-hidden" id="category-layout-status" role="status"></p>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-brand" type="button" data-bs-dismiss="modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="category-modal" tabindex="-1" aria-labelledby="category-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
       <form class="modal-content" id="category-form">
@@ -874,13 +936,13 @@
   <script src="../assets/js/select.js?v=20261228"></script>
   <script src="../assets/js/phone.js?v=20261228"></script>
   <script src="../assets/js/config.js?v=20261228"></script>
-  <script src="../assets/js/data.js?v=20261228"></script>
+  <script src="../assets/js/data.js?v=20261229.3"></script>
   <script src="../assets/js/catalog.js?v=20261228"></script>
   <script src="../assets/vendor/qrcode.js"></script>
   <script src="../assets/vendor/jsqr.js"></script>
   <script src="../assets/js/wheel.js?v=20261228"></script>
-  <script src="../assets/js/admin-visits.js?v=20261228"></script>
-  <script src="../assets/js/admin-wheel.js?v=20261228"></script>
-  <script src="../assets/js/admin.js?v=20261228"></script>
+  <script src="../assets/js/admin-visits.js?v=20261229.3"></script>
+  <script src="../assets/js/admin-wheel.js?v=20261229.3"></script>
+  <script src="../assets/js/admin.js?v=20261229.4"></script>
 </body>
 </html>

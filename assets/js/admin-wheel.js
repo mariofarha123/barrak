@@ -430,6 +430,7 @@ const barrakWheelAdmin = (() => {
     message('wheel-prize-error');
     prizeConfirm.disabled = false;
     prizeModal.show();
+    return true;
   }
 
   prizeDialog.addEventListener('shown.bs.modal', () => prizeConfirm.focus());

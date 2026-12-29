@@ -180,6 +180,7 @@ const barrakVisits = (() => {
     giftConfirm.setAttribute('aria-label', `Give gift to ${name} and reset the stamp card`);
     message('');
     giftModal.show();
+    return true;
   }
 
   function message(text) {

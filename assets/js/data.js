@@ -287,7 +287,14 @@
   function customerActivity(state, phone, staff = false) {
     const orders = state.orders.filter(order => order.customerPhone === phone);
     const redemptions = state.redemptions.filter(receipt => receipt.customerPhone === phone);
-    let balance = (state.customerPointAdjustments[phone] || 0) - redemptions.reduce((total, receipt) => total + receipt.pointsSpent, 0);
+    const points = previewCustomerPoints(orders, redemptions, state.customerPointAdjustments[phone]);
+    const visits = BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), state.visitProgram);
+    const wheel = BARRAK.customerWheel(previewWheel(state), state.wheelSpins, phone);
+    return { ...points, orders: staff ? orders : orders.map(BARRAK.customerOrder), redemptions: redemptions.slice(0, 20), visits, wheel };
+  }
+
+  function previewCustomerPoints(orders, redemptions, adjustment = 0) {
+    let balance = adjustment - redemptions.reduce((total, receipt) => total + receipt.pointsSpent, 0);
     let pending = 0;
     for (const order of orders) {
       if (order.status === 'Completed' || (order.status === 'Open' && order.kind === 'reward')) {
@@ -296,9 +303,7 @@
         pending += order.pointsEarned ?? 0;
       }
     }
-    const visits = BARRAK.visitProgress(state.visitEvents.filter(event => event.phone === phone), state.visitProgram);
-    const wheel = BARRAK.customerWheel(previewWheel(state), state.wheelSpins, phone);
-    return { balance, pending, orders: staff ? orders : orders.map(BARRAK.customerOrder), redemptions: redemptions.slice(0, 20), visits, wheel };
+    return { balance, pending };
   }
 
   function orderPoints(order) {
@@ -357,11 +362,23 @@
     });
   }
 
-  async function loadVisitDashboard() {
-    if (bridge) return callGoogle('getVisitDashboard');
-    const { customers, visitProgram, visitEvents } = previewState();
+  async function loadVisitDashboard(includeAccountActivity = false) {
+    if (bridge) return callGoogle('getVisitDashboard', includeAccountActivity);
+    const { customers, visitProgram, visitEvents, orders, redemptions, customerPointAdjustments } = previewState();
     const accounts = Object.values(customers).filter(customer => customer.firstName);
-    return { program: visitProgram, customers: BARRAK.visitCustomers(accounts, visitEvents, visitProgram) };
+    const profiles = BARRAK.visitCustomers(accounts, visitEvents, visitProgram);
+    if (includeAccountActivity) {
+      const activity = new Map(accounts.map(({ phone }) => [phone, { orders: [], redemptions: [] }]));
+      for (const order of orders) activity.get(order.customerPhone)?.orders.push(order);
+      for (const receipt of redemptions) activity.get(receipt.customerPhone)?.redemptions.push(receipt);
+      for (const profile of profiles) {
+        const account = activity.get(profile.phone);
+        if (!account) continue;
+        Object.assign(profile, previewCustomerPoints(account.orders, account.redemptions, customerPointAdjustments[profile.phone]),
+          { orderCount: account.orders.length });
+      }
+    }
+    return { program: visitProgram, customers: profiles };
   }
 
   async function saveVisitProgram(request) {

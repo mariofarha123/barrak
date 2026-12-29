@@ -15,7 +15,7 @@ function readVisitEvents_(book) {
   }));
 }
 
-function getVisitDashboard() {
+function getVisitDashboard(includeAccountActivity) {
   requireStaff_();
   const book = openBook_();
   const program = readVisitProgram_(book);
@@ -25,7 +25,25 @@ function getVisitDashboard() {
   const profiles = people.filter(row => row[0] && row[3]).map(row => ({
     phone: text_(row[0]), firstName: text_(row[1]), lastName: text_(row[2])
   }));
-  return { program, customers: BARRAK.visitCustomers(profiles, events, program) };
+  const customers = BARRAK.visitCustomers(profiles, events, program);
+  if (includeAccountActivity === true) {
+    const accounts = new Map(profiles.map(profile => [profile.phone, { ledger: [], pending: 0, orderCount: 0 }]));
+    for (const order of readOrders_(book)) {
+      const account = accounts.get(order.customerPhone);
+      if (!account) continue;
+      account.orderCount += 1;
+      if (BARRAK.orderActive(order)) account.pending += order.pointsEarned;
+    }
+    for (const entry of ledgerRows_(book)) accounts.get(entry[1])?.ledger.push(entry);
+    for (const customer of customers) {
+      const account = accounts.get(customer.phone);
+      if (!account) continue;
+      customer.balance = pointBalance_(account.ledger);
+      customer.pending = account.pending;
+      customer.orderCount = account.orderCount;
+    }
+  }
+  return { program, customers };
 }
 
 function saveVisitProgram(request) {
